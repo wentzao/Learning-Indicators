@@ -1,4 +1,4 @@
-import { initTeachingTools } from './teaching-tools.js?v=20261201-7';
+import { initTeachingTools } from './teaching-tools.js?v=20261201-8';
 
 (() => {
   'use strict';
@@ -38,8 +38,32 @@ import { initTeachingTools } from './teaching-tools.js?v=20261201-7';
     element.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block });
   }
 
+  // The opening follows the visible portion of the real row, including table
+  // scrolling and the sticky filters that cover the top of mobile cards.
+  function alignSpotlight() {
+    if (!focusedGroup) return;
+    const row = focusedGroup.getBoundingClientRect();
+    const table = focusedGroup.closest('.table-scroll')?.getBoundingClientRect() || row;
+    const headerBottom = mobileLayout.matches ? document.querySelector('.sidebar').getBoundingClientRect().bottom : 0;
+    const left = Math.max(0, row.left, table.left);
+    const right = Math.max(left, Math.min(row.right, table.right, document.documentElement.clientWidth));
+    const top = Math.max(0, row.top, headerBottom, table.top);
+    const bottom = Math.max(top, Math.min(row.bottom, table.bottom, window.innerHeight));
+    const style = document.body.style;
+    style.setProperty('--spot-left', left + 'px');
+    style.setProperty('--spot-right', right + 'px');
+    style.setProperty('--spot-top', top + 'px');
+    style.setProperty('--spot-bottom', bottom + 'px');
+  }
+
+  const spotlightResize = new ResizeObserver(alignSpotlight);
+  document.addEventListener('scroll', alignSpotlight, { capture: true, passive: true });
+  window.addEventListener('resize', alignSpotlight);
+  window.visualViewport?.addEventListener('resize', alignSpotlight);
+
   function clearGoalFocus(restoreFocus = false) {
     if (!focusedGroup) return;
+    spotlightResize.disconnect();
     focusedGroup.classList.remove('is-focused-goal');
     focusedGroup.closest('.domain-section').classList.remove('contains-focused-goal');
     focusedGroup.querySelector('.goal-focus-trigger').setAttribute('aria-pressed', 'false');
@@ -70,6 +94,10 @@ import { initTeachingTools } from './teaching-tools.js?v=20261201-7';
     goalButton.setAttribute('aria-pressed', 'true');
     document.getElementById('focusLabel').textContent = `聚焦 ${goalId}`;
     focusControls.hidden = false;
+    spotlightResize.observe(group);
+    spotlightResize.observe(app);
+    spotlightResize.observe(document.querySelector('.sidebar'));
+    alignSpotlight();
     teachingTools.refresh();
     if (fromOverview) goalButton.focus({ preventScroll: true });
     const bounds = target.getBoundingClientRect();

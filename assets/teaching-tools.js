@@ -169,11 +169,29 @@ export function initTeachingTools(app, showToast) {
     return SHAPES.has(tool) ? 'shape' : tool;
   }
 
+  function updateCursor() {
+    const color = colors[tool];
+    const icons = {
+      pen: `<path fill="white" d="M3 28l2-8L21 4q2-2 4 0l3 3q2 2 0 4L12 27z"/><path fill="${color}" d="m5 20 7 7-9 1zM17 8l4-4q2-2 4 0l3 3q2 2 0 4l-4 4z"/><path d="m9 20 11-11"/>`,
+      marker: `<path fill="${color}" d="m3 27 2-6 4-3 5 5-5 4z"/><path fill="white" d="m6 18 13-14q2-2 4 0l5 5q2 2 0 4L15 25z"/><path fill="${color}" d="m16 7 3-3q2-2 4 0l5 5q2 2 0 4l-3 3z"/>`,
+      erase: '<path fill="white" d="M3 19 18 4q2-2 4 0l6 6q2 2 0 4L15 27H9z"/><path fill="#e9aa9d" d="m3 19 6-6 11 10-5 4H9z"/>',
+      laser: '<circle cx="16" cy="16" r="5" fill="#ff433b" stroke="white"/>'
+    };
+    if (!icons[tool]) {
+      app.style.removeProperty('--drawing-cursor');
+      return;
+    }
+    const icon = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g stroke="#24342c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">${icons[tool]}</g></svg>`;
+    const hotspot = { pen: '3 28', marker: '3 27', erase: '9 27', laser: '16 16' }[tool];
+    app.style.setProperty('--drawing-cursor', `url("data:image/svg+xml,${encodeURIComponent(icon)}") ${hotspot}, crosshair`);
+  }
+
   function setTool(next) {
     finishGesture();
     tool = next;
     if (tool !== 'select') select(null);
     app.dataset.tool = tool;
+    updateCursor();
     app.dataset.fingerDrawing = String(fingerDrawing.checked);
     for (const button of toolButtons) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
     const active = toolButtons.find(button => button.dataset.tool === tool);
@@ -567,7 +585,10 @@ export function initTeachingTools(app, showToast) {
   }
   moreButton.addEventListener('click', () => setMore(more.hidden));
   document.addEventListener('click', event => { if (!toolbar.contains(event.target)) setMore(false); });
-  colorInput.addEventListener('input', () => { colors[styleKey()] = colorInput.value; });
+  colorInput.addEventListener('input', () => {
+    colors[styleKey()] = colorInput.value;
+    updateCursor();
+  });
   sizes.addEventListener('click', event => {
     const button = event.target.closest('[data-size]');
     if (!button) return;
