@@ -582,16 +582,13 @@
   function initSchoolCarousel() {
     const carousel = document.querySelector('.school-intro');
     const slides = [...carousel.querySelectorAll('.school-slide')];
-    const buttons = [...carousel.querySelectorAll('.school-slide-button')];
-    const pause = carousel.querySelector('.school-pause-button');
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let index = 0;
-    let paused = reducedMotion.matches;
     let timer;
 
     function schedule() {
       clearTimeout(timer);
-      if (paused || document.hidden || carousel.matches(':hover, :focus-within')) return;
+      if (reducedMotion.matches || document.hidden || carousel.matches(':hover, :focus-within')) return;
       timer = setTimeout(() => { show((index + 1) % slides.length); schedule(); }, 6000);
     }
     function show(next) {
@@ -599,30 +596,14 @@
       slides.forEach((slide, i) => {
         slide.classList.toggle('is-active', i === index);
         slide.setAttribute('aria-hidden', String(i !== index));
-        buttons[i].setAttribute('aria-pressed', String(i === index));
       });
     }
-    function updatePause() {
-      pause.textContent = paused ? '播放輪播' : '暫停輪播';
-    }
-    buttons.forEach((button, i) => button.addEventListener('click', () => { show(i); schedule(); }));
-    pause.addEventListener('click', () => {
-      paused = !paused;
-      updatePause();
-      schedule();
-    });
     carousel.addEventListener('mouseenter', () => clearTimeout(timer));
     carousel.addEventListener('mouseleave', schedule);
     carousel.addEventListener('focusin', () => clearTimeout(timer));
     carousel.addEventListener('focusout', () => setTimeout(schedule, 0));
     document.addEventListener('visibilitychange', schedule);
-    reducedMotion.addEventListener('change', () => {
-      if (reducedMotion.matches) paused = true;
-      updatePause();
-      schedule();
-    });
-    carousel.querySelector('.school-carousel-controls').hidden = false;
-    updatePause();
+    reducedMotion.addEventListener('change', schedule);
     schedule();
   }
 

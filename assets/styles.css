@@ -32,17 +32,10 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: 
 .school-slides { position: relative; aspect-ratio: 1280 / 708; overflow: hidden; background: var(--sage); }
 .school-slide { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .65s ease; }
 .school-slide.is-active { opacity: 1; }
-.school-caption { margin: 0; padding: 14px 12px 2px; text-align: center; line-height: 1.7; }
+.school-caption { margin: 0; padding: 14px 12px 18px; text-align: center; line-height: 1.7; }
 .school-caption strong, .school-caption span { display: block; }
 .school-caption strong { font-size: 15px; font-weight: 600; }
 .school-caption span { font-size: 12px; color: var(--muted); }
-.school-carousel-controls { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 8px 4px; }
-.school-slide-options { display: flex; }
-.school-slide-button { display: grid; place-items: center; width: 44px; padding: 0; border: 0; background: transparent; border-radius: 10px; }
-.school-slide-button span { width: 6px; height: 6px; border-radius: 50%; background: #c0cfc4; }
-.school-slide-button[aria-pressed="true"] span { width: 18px; border-radius: 999px; background: var(--green); }
-.school-pause-button { padding: 4px 8px; border: 0; border-radius: 10px; font-size: 11px; color: var(--muted); background: transparent; }
-.school-slide-button:hover, .school-pause-button:hover { background: var(--sage); }
 .sidebar-filters { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 10px; }
 .sidebar-panel { min-width: 0; }
 .age-panel { padding-left: 10px; border-left: 1px solid var(--line); }
