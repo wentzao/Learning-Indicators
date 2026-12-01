@@ -264,6 +264,7 @@
       summaryTable.setAttribute('aria-label', `${domain.title}課程目標總覽`);
       region.append(summaryTable);
       overview.append(summary, region);
+      initOverviewAnimation(overview, summary, region);
       section.append(overview);
     }
     const desktop = node('div', 'table-scroll desktop-indicators');
@@ -276,6 +277,50 @@
     const entry = { name: domain.title || domain.name, element: section, domain, descriptions, mobile };
     renderMobileIndicators(entry);
     return entry;
+  }
+
+  function initOverviewAnimation(overview, summary, region) {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let expanded = overview.open;
+    let animation;
+    summary.setAttribute('aria-expanded', String(expanded));
+
+    function settle() {
+      animation?.cancel();
+      animation = null;
+      overview.open = expanded;
+      overview.style.removeProperty('height');
+    }
+
+    summary.addEventListener('click', event => {
+      event.preventDefault();
+      const startHeight = overview.getBoundingClientRect().height;
+      expanded = !expanded;
+      animation?.cancel();
+      summary.setAttribute('aria-expanded', String(expanded));
+      overview.dataset.expanded = String(expanded);
+
+      if (reducedMotion.matches || !overview.animate) { settle(); return; }
+      // Keep the content rendered until a closing animation finishes. A new
+      // click starts from the current height, so reversals never jump.
+      overview.style.height = `${startHeight}px`;
+      overview.open = true;
+      const summaryHeight = summary.getBoundingClientRect().height;
+      const targetHeight = expanded
+        ? summaryHeight + region.getBoundingClientRect().height
+        : summaryHeight - parseFloat(getComputedStyle(summary).borderBottomWidth);
+      animation = overview.animate([
+        { height: `${startHeight}px` },
+        { height: `${targetHeight}px` }
+      ], {
+        duration: expanded ? 360 : 260,
+        easing: expanded ? 'cubic-bezier(.2, 0, 0, 1)' : 'cubic-bezier(.4, 0, .7, 1)',
+        fill: 'forwards'
+      });
+      animation.onfinish = settle;
+    });
+    reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) settle(); });
+    window.addEventListener('resize', () => { if (animation) settle(); });
   }
 
   function appendIndicator(container, value) {
@@ -348,6 +393,7 @@
 
   function renderMobileIndicators(entry) {
     entry.mobile.replaceChildren();
+    entry.mobile.classList.toggle('is-comparison', selectedAge === 'all');
     const details = entry.domain.details || {};
     const headers = details.ageHeaders || [];
     const ages = selectedAge === 'all' ? headers : [selectedAge];
@@ -358,16 +404,19 @@
       heading.append(node('span', 'goal-code', goal.goalId), document.createTextNode(' ' + (entry.descriptions[goal.goalId] || '')));
       group.append(heading);
       let count = 0;
-      for (const age of ages) {
-        const values = (goal.indicators || []).map(indicator => resolveIndicator(indicator, age, headers)).filter(Boolean);
-        if (!values.length) continue;
-        if (selectedAge === 'all') group.append(node('h5', 'mobile-age-title', age.replace('-', '–')));
-        for (const value of values) {
+      for (const item of goal.indicators || []) {
+        const progression = node('div', 'mobile-indicator-set');
+        for (const age of ages) {
+          const value = resolveIndicator(item, age, headers);
+          if (!value) continue;
           const indicator = node('div', 'mobile-indicator');
+          if (selectedAge === 'all') indicator.append(node('span', 'mobile-age-label', age.replace('-', '–')));
           appendIndicator(indicator, value);
-          group.append(indicator);
+          if (selectedAge === 'all' && value.continued) indicator.querySelector('.continuation summary').textContent = '↓';
+          progression.append(indicator);
           count++;
         }
+        if (progression.childElementCount) group.append(progression);
       }
       if (!count) group.append(node('p', 'mobile-empty', '此年齡尚未列有本項指標。'));
       entry.mobile.append(group);
@@ -580,8 +629,8 @@
   }
 
   function initSchoolCarousel() {
-    const carousel = document.querySelector('.school-intro');
-    const slides = [...carousel.querySelectorAll('.school-slide')];
+    const carousel = document.querySelector('.brand-rotator');
+    const slides = [...carousel.querySelectorAll('.brand-slide')];
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let index = 0;
     let timer;
@@ -596,6 +645,7 @@
       slides.forEach((slide, i) => {
         slide.classList.toggle('is-active', i === index);
         slide.setAttribute('aria-hidden', String(i !== index));
+        slide.tabIndex = i === index ? 0 : -1;
       });
     }
     carousel.addEventListener('mouseenter', () => clearTimeout(timer));
