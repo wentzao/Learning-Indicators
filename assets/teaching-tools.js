@@ -473,13 +473,26 @@ export function initTeachingTools(app, showToast) {
   }
 
   function begin(event) {
-    if (gesture || !event.isPrimary || event.button !== 0 || !view) return;
+    if (!event.isPrimary || event.button !== 0 || !view) return;
     const { clientX: x, clientY: y } = event;
     const noteHandle = event.target.closest('.note-handle');
     const isInkSurface = event.target === ink || ink.contains(event.target);
     if (tool === 'browse' && !noteHandle) return;
     if (!isInkSurface && event.target !== notes && !event.target.closest('.annotation-note')) return;
     if (event.pointerType === 'touch' && !fingerDrawing.checked && !noteHandle && !TEXT_TOOLS.has(tool) && tool !== 'select') return;
+    if (gesture) {
+      // WebKit can send touchstart before pointerdown for the same pencil tip.
+      if (gesture.touchOnly && event.pointerType === 'pen' && !event.touchOnly
+          && gesture.mark.points.length === 1 && Math.hypot(x - gesture.x, y - gesture.y) < 2) {
+        gesture.id = event.pointerId;
+        gesture.touchOnly = false;
+        return;
+      }
+      // A new primary contact starts a stroke even if the last lift was lost.
+      // A resting finger must never terminate a live pencil stroke.
+      if (gesture.pointerType !== event.pointerType && event.pointerType !== 'pen') return;
+      finishGesture();
+    }
     const anchor = anchorAt(x, y);
     const mark = markAt(x, y);
     if (!noteHandle && (tool === 'select' || tool === 'browse')) {
@@ -489,7 +502,7 @@ export function initTeachingTools(app, showToast) {
     }
     if (document.activeElement?.closest('.annotation-note')) document.activeElement.blur();
     const before = snapshot();
-    const state = { id: event.pointerId, before, x, y, kind: tool, mark: null };
+    const state = { id: event.pointerId, pointerType: event.pointerType, touchOnly: event.touchOnly, before, x, y, kind: tool, mark: null };
     if (noteHandle || tool === 'select') {
       if (!mark) return;
       state.kind = 'move';
@@ -519,7 +532,10 @@ export function initTeachingTools(app, showToast) {
     }
     gesture = state;
     if (event.pointerType !== 'touch' || noteHandle || fingerDrawing.checked) event.preventDefault();
-    try { page.setPointerCapture(event.pointerId); } catch { /* Pointer already ended. */ }
+    // Touch and Pencil already have implicit capture on the drawing surface.
+    if (event.pointerType === 'mouse') {
+      try { page.setPointerCapture(event.pointerId); } catch { /* Pointer already ended. */ }
+    }
   }
 
   function move(event) {
@@ -575,7 +591,7 @@ export function initTeachingTools(app, showToast) {
     const state = gesture;
     if (!state || (event && event.pointerId !== state.id)) return;
     gesture = null;
-    if (page.hasPointerCapture(state.id)) page.releasePointerCapture(state.id);
+    if (state.pointerType === 'mouse' && page.hasPointerCapture(state.id)) page.releasePointerCapture(state.id);
     if (state.inkFrame !== undefined) cancelAnimationFrame(state.inkFrame);
     const { kind, mark, before } = state;
     if (kind === 'laser') {
@@ -586,7 +602,10 @@ export function initTeachingTools(app, showToast) {
     }
     if (event?.type === 'pointercancel') {
       if (kind === 'move') Object.assign(mark, state.initial);
-      if (INK_TOOLS.has(kind)) removeMark(mark);
+      if (INK_TOOLS.has(kind)) {
+        if (!SHAPES.has(kind) && mark.points.length > 1) setInkPath(mark, rendered.get(mark.id), true);
+        else removeMark(mark);
+      }
     } else if (INK_TOOLS.has(kind)) {
       if (SHAPES.has(kind) && !mark.points[1]) removeMark(mark);
       else setInkPath(mark, rendered.get(mark.id), true);
@@ -641,22 +660,50 @@ export function initTeachingTools(app, showToast) {
 
   page.addEventListener('pointerdown', begin);
   page.addEventListener('pointermove', move);
-  page.addEventListener('pointerup', finishGesture);
-  page.addEventListener('pointercancel', finishGesture);
-  page.addEventListener('lostpointercapture', finishGesture);
+  window.addEventListener('pointerup', finishGesture, true);
+  window.addEventListener('pointercancel', finishGesture, true);
+  page.addEventListener('lostpointercapture', event => {
+    if (event.target === page && gesture?.pointerType === 'mouse' && !page.hasPointerCapture(event.pointerId)) finishGesture(event);
+  });
   document.addEventListener('scroll', refresh, true);
-  // Safari can scroll on Pencil contact independently of Pointer Events. Keep
-  // native finger scrolling when Pencil-only is active and cancel stylus panning.
-  for (const type of ['touchstart', 'touchmove']) {
-    page.addEventListener(type, event => {
-      if (event.target !== notes && !ink.contains(event.target)) return;
-      if (tool !== 'browse' && Array.from(event.changedTouches).some(touch => touch.touchType === 'stylus') && event.cancelable) {
-        event.preventDefault();
-      }
-    }, { passive: false });
+
+  // Use Safari's stylus touches as a second delivery path for handwriting.
+  // Match the two event streams to one mark and ignore unrelated fingers.
+  function handleTouch(event) {
+    const touch = Array.from(event.changedTouches).find(contact => contact.touchType === 'stylus');
+    if (!touch || tool === 'browse') return;
+    const onInk = ink.contains(touch.target);
+    if (!onInk && touch.target !== notes) return;
+    if ((event.type === 'touchstart' || event.type === 'touchmove') && event.cancelable) event.preventDefault();
+    if (!onInk || (tool !== 'pen' && tool !== 'marker')) return;
+    const input = {
+      target: touch.target, pointerType: 'pen', pointerId: 'stylus-' + touch.identifier,
+      isPrimary: true, button: 0, clientX: touch.clientX, clientY: touch.clientY,
+      pressure: touch.force || .5, touchOnly: true, preventDefault() {}
+    };
+    if (event.type === 'touchstart') {
+      if (gesture?.pointerType !== 'pen' || gesture.nativeId !== undefined) begin(input);
+      if (gesture?.pointerType === 'pen') gesture.nativeId = touch.identifier;
+      return;
+    }
+    if (!gesture || gesture.nativeId !== touch.identifier) return;
+    input.pointerId = gesture.id;
+    if (event.type === 'touchmove') move(input);
+    else finishGesture({ ...input, type: event.type === 'touchend' ? 'pointerup' : 'pointercancel' });
   }
+
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+    window.addEventListener(type, handleTouch, { passive: false, capture: true });
+  }
+  window.addEventListener('blur', () => finishGesture());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) finishGesture();
+  });
   window.addEventListener('resize', refresh);
-  window.addEventListener('pagehide', persist);
+  window.addEventListener('pagehide', () => {
+    finishGesture();
+    persist();
+  });
 
   for (const button of toolButtons) {
     button.addEventListener('click', () => {
