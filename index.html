@@ -11,8 +11,8 @@
   <link rel="icon" type="image/png" sizes="512x512" href="assets/favicon.png?v=20261201">
   <link rel="apple-touch-icon" href="assets/favicon.png?v=20261201">
   <link rel="stylesheet" href="assets/styles.css?v=20261201-7">
-  <link rel="stylesheet" href="assets/teaching-tools.css?v=20261201-8">
-  <script type="module" src="assets/app.js?v=20261201-8"></script>
+  <link rel="stylesheet" href="assets/teaching-tools.css?v=20261201-9">
+  <script type="module" src="assets/app.js?v=20261201-9"></script>
 </head>
 <body>
   <a class="skip-link" href="#app">跳至學習指標</a>
@@ -75,10 +75,12 @@
       <button id="exitFocus" type="button">結束聚焦</button>
     </div>
     <div class="teaching-options" id="toolOptions" hidden>
-      <label for="inkColor">顏色</label>
-      <input id="inkColor" type="color" value="#245c45">
-      <span id="strokeSettingsLabel">粗細</span>
+      <div class="color-palette" role="group" aria-label="畫筆顏色">
+        <div id="quickColors"></div>
+        <label class="custom-color" title="自訂色"><span aria-hidden="true">＋</span><input id="inkColor" aria-label="自訂色" type="color" value="#245c45"></label>
+      </div>
       <div class="stroke-sizes" id="strokeSizes" role="group" aria-labelledby="strokeSettingsLabel">
+        <span id="strokeSettingsLabel">粗細</span>
         <button type="button" data-size="0" aria-pressed="false"><i style="--dot:4px"></i>細</button>
         <button type="button" data-size="1" aria-pressed="true"><i style="--dot:7px"></i>中</button>
         <button type="button" data-size="2" aria-pressed="false"><i style="--dot:10px"></i>粗</button>
@@ -108,6 +110,7 @@
       </div>
     </div>
     <div class="teaching-actions" role="group" aria-label="選擇教學工具">
+      <span class="tool-highlight" aria-hidden="true"></span>
       <button type="button" data-tool="browse" aria-pressed="true" title="瀏覽與捲動">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1.5L9 21 5 3Z"/></svg><span>瀏覽</span>
       </button>
