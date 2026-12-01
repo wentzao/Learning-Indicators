@@ -1,0 +1,695 @@
+import { getStroke } from './vendor/perfect-freehand-1.2.3.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const STORAGE_KEY = 'wentzao-teaching-marks-v1';
+const SHAPES = new Set(['line', 'arrow', 'rect', 'ellipse']);
+const INK_TOOLS = new Set(['pen', 'marker', ...SHAPES]);
+const TEXT_TOOLS = new Set(['note', 'text']);
+const MAX_POINTS = 3000;
+const MAX_TEXT = 1500;
+
+function svgNode(tag, attributes = {}) {
+  const element = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  return element;
+}
+
+function shapePath(kind, x, y, width) {
+  if (kind === 'rect') return `M0 0H${x}V${y}H0Z`;
+  if (kind === 'ellipse') {
+    const rx = Math.abs(x / 2);
+    const ry = Math.abs(y / 2);
+    if (!rx || !ry) return `M0 0L${x} ${y}`;
+    return `M0 ${y / 2}a${rx} ${ry} 0 1 0 ${x} 0a${rx} ${ry} 0 1 0 ${-x} 0Z`;
+  }
+  const line = `M0 0L${x} ${y}`;
+  if (kind !== 'arrow') return line;
+  const length = Math.min(Math.hypot(x, y) / 2, 12 + width);
+  const angle = Math.atan2(y, x);
+  const wing = shift => `${x - length * Math.cos(angle + shift)} ${y - length * Math.sin(angle + shift)}`;
+  return `${line}M${wing(.53)}L${x} ${y}L${wing(-.53)}`;
+}
+
+function outlinePath(points) {
+  if (!points.length) return '';
+  const midpoint = (point, next) => `${((point[0] + next[0]) / 2).toFixed(2)} ${((point[1] + next[1]) / 2).toFixed(2)}`;
+  const start = midpoint(points.at(-1), points[0]);
+  const segments = points.map((point, i) => `Q${point[0].toFixed(2)} ${point[1].toFixed(2)} ${midpoint(point, points[(i + 1) % points.length])}`);
+  return `M${start}${segments.join('')}Z`;
+}
+
+function validDocument(value) {
+  if (value?.version !== 1 || !value.views || typeof value.views !== 'object') return false;
+  const validNumber = number => Number.isFinite(number) && Math.abs(number) <= 100000;
+  return Object.entries(value.views).every(([view, marks]) => (
+    /^(desktop|mobile):(all|[2-5]-[3-6]歲)$/.test(view) && Array.isArray(marks) && marks.every(mark => (
+      typeof mark?.id === 'string' && mark.id.length <= 80
+      && typeof mark.anchor === 'string' && mark.anchor.length <= 100
+      && validNumber(mark.x) && validNumber(mark.y)
+      && (TEXT_TOOLS.has(mark.kind)
+        ? typeof mark.text === 'string' && mark.text.length <= MAX_TEXT
+        : INK_TOOLS.has(mark.kind) && /^#[\da-f]{6}$/i.test(mark.color)
+          && validNumber(mark.width) && mark.width > 0 && mark.width <= 40
+          && Array.isArray(mark.points) && mark.points.length > 0 && mark.points.length <= MAX_POINTS
+          && mark.points.every(point => Array.isArray(point) && point.length === 3 && point.every(validNumber)
+            && point[2] >= 0 && point[2] <= 1))
+    ))
+  ));
+}
+
+export function initTeachingTools(app, showToast) {
+  const byId = id => document.getElementById(id);
+  const toolbar = byId('teachingToolbar');
+  const moreButton = byId('moreTools');
+  const more = byId('teachingMore');
+  const settings = byId('toolOptions');
+  const colorInput = byId('inkColor');
+  const sizes = byId('strokeSizes');
+  const fingerDrawing = byId('fingerDrawing');
+  const clearDialog = byId('clearMarksModal');
+  const toolButtons = [...toolbar.querySelectorAll('[data-tool]')];
+  const ink = svgNode('svg', { class: 'annotation-ink', 'aria-hidden': 'true' });
+  const notes = document.createElement('div');
+  const laser = document.createElement('div');
+  notes.className = 'annotation-notes';
+  laser.className = 'teaching-laser';
+  laser.hidden = true;
+  laser.setAttribute('aria-hidden', 'true');
+  document.body.append(laser);
+
+  let views = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (validDocument(saved)) views = saved.views;
+    fingerDrawing.checked = localStorage.getItem(STORAGE_KEY + '-finger') === 'true';
+  } catch { /* Browser storage can be unavailable. */ }
+  const colors = { pen: '#245c45', marker: '#ffd545', shape: '#245c45' };
+  const widths = { pen: [2, 4, 7], marker: [10, 18, 28], shape: [2, 4, 7] };
+  const size = { pen: 1, marker: 1, shape: 1 };
+  const history = new Map();
+  const rendered = new Map();
+  const resize = new ResizeObserver(entries => {
+    if (entries.some(entry => entry.target === toolbar)) {
+      const rect = toolbar.getBoundingClientRect();
+      document.body.style.setProperty('--teaching-bottom-space', `${Math.ceil(window.innerHeight - rect.top + 26)}px`);
+    }
+    refresh();
+  });
+  let view;
+  let marks = [];
+  let anchors = new Map();
+  let tool = 'browse';
+  let selected = null;
+  let gesture = null;
+  let frame;
+  let laserTimer;
+  let saveTimer;
+  let nextId = 0;
+
+  function announce(message) {
+    byId('teachingStatus').textContent = message;
+  }
+
+  function persist() {
+    clearTimeout(saveTimer);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, views }));
+    } catch {
+      showToast('無法儲存標記，請使用匯出保留。');
+    }
+  }
+
+  function timeline(key = view) {
+    if (!history.has(key)) history.set(key, { undo: [], redo: [] });
+    return history.get(key);
+  }
+
+  function snapshot() {
+    return JSON.stringify(marks);
+  }
+
+  function record(before, after = snapshot(), key = view) {
+    if (before === after) return;
+    const stack = timeline(key);
+    stack.undo.push(before);
+    if (stack.undo.length > 25) stack.undo.shift();
+    stack.redo.length = 0;
+    persist();
+    updateActions();
+  }
+
+  function updateActions() {
+    const stack = timeline();
+    byId('undoMarks').disabled = !stack.undo.length;
+    byId('redoMarks').disabled = !stack.redo.length;
+    byId('clearMarks').disabled = !marks.length;
+    byId('deleteMark').disabled = !selected;
+  }
+
+  function changeHistory(direction) {
+    finishGesture();
+    const stack = timeline();
+    const previous = stack[direction].pop();
+    if (previous === undefined) return;
+    stack[direction === 'undo' ? 'redo' : 'undo'].push(snapshot());
+    views[view] = marks = JSON.parse(previous);
+    selected = null;
+    renderAll();
+    persist();
+    updateActions();
+    announce(direction === 'undo' ? '已復原' : '已重做');
+  }
+
+  function setMore(open) {
+    more.hidden = !open;
+    moreButton.setAttribute('aria-expanded', String(open));
+  }
+
+  function styleKey() {
+    return SHAPES.has(tool) ? 'shape' : tool;
+  }
+
+  function setTool(next) {
+    finishGesture();
+    tool = next;
+    if (tool !== 'select') select(null);
+    app.dataset.tool = tool;
+    app.dataset.fingerDrawing = String(fingerDrawing.checked);
+    for (const button of toolButtons) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
+    const active = toolButtons.find(button => button.dataset.tool === tool);
+    byId('moreLabel').textContent = active && more.contains(active) ? active.textContent : '更多';
+    moreButton.setAttribute('aria-label', '更多教學工具' + (active && more.contains(active) ? `，目前為${active.textContent}` : ''));
+    settings.hidden = !INK_TOOLS.has(tool);
+    if (!settings.hidden) {
+      const key = styleKey();
+      colorInput.value = colors[key];
+      for (const button of sizes.querySelectorAll('button')) button.setAttribute('aria-pressed', String(+button.dataset.size === size[key]));
+    }
+    laser.hidden = true;
+  }
+
+  function anchorAt(x, y) {
+    for (const element of document.elementsFromPoint(x, y)) {
+      if (ink.contains(element) || notes.contains(element)) continue;
+      const anchor = element.closest('[data-annotation-anchor]');
+      if (anchor && app.contains(anchor)) return anchor;
+    }
+    return app;
+  }
+
+  function anchorFor(mark) {
+    return anchors.get(mark.anchor);
+  }
+
+  function origin(anchor) {
+    return anchor.getBoundingClientRect();
+  }
+
+  function place(mark, element, appRect) {
+    const anchor = anchorFor(mark);
+    const bounds = anchor?.getBoundingClientRect();
+    const overview = anchor?.closest('.goal-overview');
+    const isOverviewContent = anchor?.classList.contains('table-scroll') && overview;
+    const visible = bounds && bounds.width > 0 && bounds.height > 0 && (!isOverviewContent || overview.open);
+    if (!visible) {
+      element.style.display = 'none';
+      return;
+    }
+    element.style.display = '';
+    const x = bounds.left - appRect.left + mark.x;
+    const y = bounds.top - appRect.top + mark.y;
+    const focused = Boolean(anchor.closest('.is-focused-goal'));
+    element.classList.toggle('mark-in-focus', focused);
+    if (TEXT_TOOLS.has(mark.kind)) {
+      const noteX = Math.max(0, Math.min(x, appRect.width - element.offsetWidth));
+      const noteY = Math.max(0, Math.min(y, appRect.height - element.offsetHeight));
+      element.style.transform = `translate(${noteX}px, ${noteY}px)`;
+    } else {
+      element.setAttribute('transform', `translate(${x} ${y})`);
+    }
+  }
+
+  function refresh() {
+    if (frame !== undefined) return;
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      const appRect = app.getBoundingClientRect();
+      for (const mark of marks) {
+        const item = rendered.get(mark.id);
+        if (item) place(mark, item.element, appRect);
+      }
+    });
+  }
+
+  function setInkPath(mark, item, complete) {
+    const { kind, width, points } = mark;
+    let path;
+    if (kind === 'pen') {
+      path = outlinePath(getStroke(points, {
+        size: width * 2, thinning: .62, smoothing: .68, streamline: .36,
+        simulatePressure: !mark.pressure, last: complete
+      }));
+    } else if (SHAPES.has(kind)) {
+      const [x, y] = points.at(-1);
+      path = shapePath(kind, x, y, width);
+    } else {
+      const coordinates = points.length === 1 ? [...points, [.01, .01]] : points;
+      path = coordinates.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x} ${y}`).join('');
+    }
+    item.path.setAttribute('d', path);
+    item.hit.setAttribute('d', path);
+  }
+
+  function renderMark(mark) {
+    let item;
+    if (TEXT_TOOLS.has(mark.kind)) {
+      const element = document.createElement('div');
+      const header = document.createElement('div');
+      const move = document.createElement('button');
+      const remove = document.createElement('button');
+      const field = document.createElement('textarea');
+      const label = mark.kind === 'note' ? '便利貼' : '文字';
+      element.className = mark.kind === 'text' ? 'annotation-note annotation-text' : 'annotation-note';
+      header.className = 'annotation-note-header';
+      move.type = remove.type = 'button';
+      move.className = 'note-handle';
+      move.title = '拖曳移動，或用方向鍵微調';
+      move.setAttribute('aria-label', `移動${label}`);
+      move.textContent = '⠿';
+      remove.type = 'button';
+      remove.className = 'note-remove';
+      remove.title = `刪除${label}`;
+      remove.setAttribute('aria-label', remove.title);
+      remove.textContent = '×';
+      field.setAttribute('aria-label', label);
+      field.placeholder = mark.kind === 'note' ? '寫下討論重點…' : '輸入文字…';
+      field.value = mark.text;
+      field.maxLength = MAX_TEXT;
+      field.rows = mark.kind === 'note' ? 3 : 2;
+      let beforeEdit;
+      field.addEventListener('focus', () => { beforeEdit = snapshot(); });
+      field.addEventListener('input', () => {
+        mark.text = field.value;
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(persist, 250);
+      });
+      field.addEventListener('blur', () => {
+        if (beforeEdit !== undefined && marks.includes(mark)) record(beforeEdit);
+        beforeEdit = undefined;
+      });
+      remove.addEventListener('click', () => {
+        const before = snapshot();
+        removeMark(mark);
+        record(before);
+      });
+      move.addEventListener('keydown', event => {
+        const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+        const offset = offsets[event.key];
+        if (!offset) return;
+        event.preventDefault();
+        const before = snapshot();
+        const step = event.shiftKey ? 12 : 2;
+        mark.x += offset[0] * step;
+        mark.y += offset[1] * step;
+        place(mark, element, origin(app));
+        record(before);
+      });
+      header.append(move, remove);
+      element.append(header, field);
+      notes.append(element);
+      item = { element, field };
+    } else {
+      const element = svgNode('g', { class: 'annotation-stroke' });
+      const pen = mark.kind === 'pen';
+      const hit = svgNode('path', {
+        class: 'annotation-hit', fill: pen || mark.kind === 'rect' || mark.kind === 'ellipse' ? 'transparent' : 'none',
+        stroke: 'transparent', 'stroke-width': mark.width + 16, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+      });
+      const path = svgNode('path', {
+        fill: pen ? mark.color : 'none', stroke: pen ? 'none' : mark.color,
+        'stroke-width': mark.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        opacity: mark.kind === 'marker' ? .37 : 1
+      });
+      element.append(hit, path);
+      ink.append(element);
+      item = { element, path, hit };
+      setInkPath(mark, item, true);
+    }
+    item.element.dataset.markId = mark.id;
+    rendered.set(mark.id, item);
+    place(mark, item.element, origin(app));
+    return item;
+  }
+
+  function renderAll() {
+    rendered.clear();
+    ink.replaceChildren();
+    notes.replaceChildren();
+    for (const mark of marks) renderMark(mark);
+  }
+
+  function select(mark) {
+    rendered.get(selected?.id)?.element.classList.remove('mark-selected');
+    selected = mark;
+    rendered.get(mark?.id)?.element.classList.add('mark-selected');
+    updateActions();
+  }
+
+  function removeMark(mark) {
+    if (selected === mark) select(null);
+    const index = marks.indexOf(mark);
+    if (index !== -1) marks.splice(index, 1);
+    rendered.get(mark.id)?.element.remove();
+    rendered.delete(mark.id);
+  }
+
+  function markAt(x, y) {
+    const picked = document.elementsFromPoint(x, y).find(element => element.closest('[data-mark-id]'));
+    const id = picked?.closest('[data-mark-id]').dataset.markId;
+    return marks.find(mark => mark.id === id);
+  }
+
+  function showLaser(x, y) {
+    laser.style.transform = `translate(${x}px, ${y}px)`;
+    laser.hidden = false;
+    clearTimeout(laserTimer);
+    laserTimer = setTimeout(() => { laser.hidden = true; }, 270);
+  }
+
+  function makeMark(kind, anchor, x, y) {
+    const rect = origin(anchor);
+    return {
+      id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${nextId++}`,
+      kind, anchor: anchor.dataset.annotationAnchor, x: x - rect.left, y: y - rect.top
+    };
+  }
+
+  function begin(event) {
+    if (gesture || !event.isPrimary || event.button !== 0 || !view) return;
+    const { clientX: x, clientY: y } = event;
+    const noteHandle = event.target.closest('.note-handle');
+    const isInkSurface = event.target === ink || ink.contains(event.target);
+    if (tool === 'browse' && !noteHandle) return;
+    if (!isInkSurface && !event.target.closest('.annotation-note')) return;
+    if (event.pointerType === 'touch' && !fingerDrawing.checked && !noteHandle && !TEXT_TOOLS.has(tool) && tool !== 'select') return;
+    const anchor = anchorAt(x, y);
+    const mark = markAt(x, y);
+    if (!noteHandle && (tool === 'select' || tool === 'browse')) {
+      if (event.target.closest('textarea, .note-remove')) return;
+      select(mark || null);
+      if (!mark) return;
+    }
+    if (document.activeElement?.closest('.annotation-note')) document.activeElement.blur();
+    const before = snapshot();
+    const state = { id: event.pointerId, before, x, y, kind: tool, mark: null };
+    if (noteHandle || tool === 'select') {
+      if (!mark) return;
+      state.kind = 'move';
+      state.mark = mark;
+      state.initial = { x: mark.x, y: mark.y };
+    } else if (tool === 'erase') {
+      if (mark) removeMark(mark);
+    } else if (tool === 'laser') {
+      showLaser(x, y);
+    } else if (TEXT_TOOLS.has(tool)) {
+      state.anchor = anchor;
+    } else if (INK_TOOLS.has(tool)) {
+      const created = makeMark(tool, anchor, x, y);
+      if (tool === 'pen') created.pressure = event.pointerType === 'pen';
+      created.color = colors[styleKey()];
+      created.width = widths[styleKey()][size[styleKey()]];
+      created.points = [[0, 0, event.pressure || .5]];
+      marks.push(created);
+      state.mark = created;
+      renderMark(created);
+    } else {
+      return;
+    }
+    gesture = state;
+    if (event.pointerType !== 'touch' || noteHandle || fingerDrawing.checked) event.preventDefault();
+    try { app.setPointerCapture(event.pointerId); } catch { /* Pointer already ended. */ }
+  }
+
+  function move(event) {
+    const x = event.clientX;
+    const y = event.clientY;
+    if (tool === 'laser' && !gesture && event.pointerType !== 'touch' && ink.contains(event.target)) showLaser(x, y);
+    if (!gesture || gesture.id !== event.pointerId) return;
+    const { kind, mark } = gesture;
+    if (kind === 'laser') {
+      showLaser(x, y);
+    } else if (kind === 'erase') {
+      const dx = x - gesture.x;
+      const dy = y - gesture.y;
+      const steps = Math.min(20, Math.max(1, Math.ceil(Math.hypot(dx, dy) / 6)));
+      for (let i = 1; i <= steps; i++) {
+        const hit = markAt(gesture.x + dx * i / steps, gesture.y + dy * i / steps);
+        if (hit) removeMark(hit);
+      }
+      gesture.x = x;
+      gesture.y = y;
+    } else if (kind === 'move') {
+      mark.x = gesture.initial.x + x - gesture.x;
+      mark.y = gesture.initial.y + y - gesture.y;
+      refresh();
+    } else if (INK_TOOLS.has(kind)) {
+      const samples = event.getCoalescedEvents?.();
+      const bounds = origin(anchorFor(mark));
+      for (const sample of samples?.length ? samples : [event]) {
+        const point = [Math.round(sample.clientX - bounds.left - mark.x), Math.round(sample.clientY - bounds.top - mark.y), sample.pressure || .5];
+        if (SHAPES.has(kind)) {
+          mark.points[1] = point;
+        } else {
+          const previous = mark.points.at(-1);
+          if (mark.points.length >= MAX_POINTS) {
+            mark.points[MAX_POINTS - 1] = point;
+          } else if (point.some((value, index) => value !== previous[index])) {
+            mark.points.push(point);
+          }
+        }
+      }
+      if (gesture.inkFrame === undefined) {
+        const current = gesture;
+        current.inkFrame = requestAnimationFrame(() => {
+          current.inkFrame = undefined;
+          if (gesture === current) setInkPath(mark, rendered.get(mark.id), false);
+        });
+      }
+    }
+  }
+
+  function finishGesture(event) {
+    const state = gesture;
+    if (!state || (event && event.pointerId !== state.id)) return;
+    gesture = null;
+    if (app.hasPointerCapture(state.id)) app.releasePointerCapture(state.id);
+    if (state.inkFrame !== undefined) cancelAnimationFrame(state.inkFrame);
+    const { kind, mark, before } = state;
+    if (event?.type === 'pointercancel') {
+      if (kind === 'move') Object.assign(mark, state.initial);
+      if (INK_TOOLS.has(kind)) removeMark(mark);
+    } else if (INK_TOOLS.has(kind)) {
+      if (SHAPES.has(kind) && !mark.points[1]) removeMark(mark);
+      else setInkPath(mark, rendered.get(mark.id), true);
+    } else if (kind === 'move' && event && (mark.x !== state.initial.x || mark.y !== state.initial.y)) {
+      const oldOrigin = origin(anchorFor(mark));
+      const anchor = anchorAt(event.clientX, event.clientY);
+      const newOrigin = origin(anchor);
+      mark.anchor = anchor.dataset.annotationAnchor;
+      mark.x += oldOrigin.left - newOrigin.left;
+      mark.y += oldOrigin.top - newOrigin.top;
+    } else if (TEXT_TOOLS.has(kind) && event && Math.hypot(event.clientX - state.x, event.clientY - state.y) < 12) {
+      const anchor = state.anchor.isConnected ? state.anchor : app;
+      const created = makeMark(kind, anchor, state.x, state.y);
+      created.text = '';
+      marks.push(created);
+      const { field } = renderMark(created);
+      record(before);
+      setTool('browse');
+      field.focus();
+      return;
+    }
+    record(before);
+    refresh();
+  }
+
+  function mount() {
+    app.dataset.annotationAnchor = 'app';
+    app.append(ink, notes);
+    resize.observe(app);
+    resize.observe(toolbar);
+  }
+
+  function setView(next) {
+    finishGesture();
+    view = next;
+    selected = null;
+    views[view] ||= [];
+    marks = views[view];
+    anchors = new Map([['app', app]]);
+    for (const anchor of app.querySelectorAll('[data-annotation-anchor]')) {
+      if (anchor.closest('.desktop-indicators') && view.startsWith('mobile:')) continue;
+      if (anchor.closest('.mobile-indicators') && view.startsWith('desktop:')) continue;
+      anchors.set(anchor.dataset.annotationAnchor, anchor);
+    }
+    renderAll();
+    updateActions();
+    refresh();
+  }
+
+  app.addEventListener('pointerdown', begin);
+  app.addEventListener('pointermove', move);
+  app.addEventListener('pointerup', finishGesture);
+  app.addEventListener('pointercancel', finishGesture);
+  app.addEventListener('lostpointercapture', finishGesture);
+  app.addEventListener('scroll', refresh, true);
+  // Safari can scroll on Pencil contact independently of Pointer Events. Keep
+  // native finger scrolling when Pencil-only is active and cancel stylus panning.
+  for (const type of ['touchstart', 'touchmove']) {
+    ink.addEventListener(type, event => {
+      if (tool !== 'browse' && Array.from(event.changedTouches).some(touch => touch.touchType === 'stylus') && event.cancelable) {
+        event.preventDefault();
+      }
+    }, { passive: false });
+  }
+  window.addEventListener('resize', refresh);
+  window.addEventListener('pagehide', persist);
+
+  for (const button of toolButtons) {
+    button.addEventListener('click', () => {
+      setTool(button.dataset.tool);
+      if (more.contains(button)) {
+        setMore(false);
+        moreButton.focus({ preventScroll: true });
+      }
+      if (tool === 'note' || tool === 'text') announce('點選課程內容以放置標記');
+    });
+  }
+  moreButton.addEventListener('click', () => setMore(more.hidden));
+  document.addEventListener('click', event => { if (!toolbar.contains(event.target)) setMore(false); });
+  colorInput.addEventListener('input', () => { colors[styleKey()] = colorInput.value; });
+  sizes.addEventListener('click', event => {
+    const button = event.target.closest('[data-size]');
+    if (!button) return;
+    size[styleKey()] = Number(button.dataset.size);
+    for (const option of sizes.querySelectorAll('button')) option.setAttribute('aria-pressed', String(option === button));
+  });
+  fingerDrawing.addEventListener('change', () => {
+    app.dataset.fingerDrawing = String(fingerDrawing.checked);
+    try { localStorage.setItem(STORAGE_KEY + '-finger', String(fingerDrawing.checked)); } catch { /* Preference stays in this tab. */ }
+  });
+  byId('undoMarks').addEventListener('click', () => changeHistory('undo'));
+  byId('redoMarks').addEventListener('click', () => changeHistory('redo'));
+  byId('deleteMark').addEventListener('click', () => {
+    if (!selected) return;
+    const before = snapshot();
+    removeMark(selected);
+    record(before);
+  });
+  byId('clearMarks').addEventListener('click', () => {
+    clearDialog.returnValue = '';
+    clearDialog.showModal();
+  });
+  clearDialog.addEventListener('close', () => {
+    if (clearDialog.returnValue !== 'clear') return;
+    const before = snapshot();
+    marks.length = 0;
+    selected = null;
+    renderAll();
+    record(before);
+  });
+  byId('exportMarks').addEventListener('click', () => {
+    const file = new Blob([JSON.stringify({ version: 1, views })], { type: 'application/json' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '文藻教學標記.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  byId('importMarks').addEventListener('click', () => byId('markFile').click());
+  byId('markFile').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 10_000_000) throw new Error('Invalid size');
+      const data = JSON.parse(await file.text());
+      if (!validDocument(data)) throw new Error('Invalid format');
+      finishGesture();
+      let added = 0;
+      for (const [key, imported] of Object.entries(data.views)) {
+        const target = views[key] ||= [];
+        const ids = new Set(target.map(mark => mark.id));
+        const before = JSON.stringify(target);
+        for (const mark of imported) {
+          if (ids.has(mark.id)) continue;
+          target.push(mark);
+          ids.add(mark.id);
+          added++;
+        }
+        record(before, JSON.stringify(target), key);
+      }
+      if (view) setView(view);
+      showToast(added ? `已匯入 ${added} 個標記` : '沒有可新增的標記');
+    } catch {
+      showToast('匯入失敗，請選擇有效的文藻教學標記檔。');
+    }
+  });
+  const install = byId('installApp');
+  let installPrompt;
+  install.hidden = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+  });
+  window.addEventListener('appinstalled', () => { install.hidden = true; });
+  install.addEventListener('click', async () => {
+    if (!installPrompt) {
+      byId('installAppModal').showModal();
+      return;
+    }
+    const prompt = installPrompt;
+    installPrompt = undefined;
+    try { await prompt.prompt(); } catch { byId('installAppModal').showModal(); }
+  });
+
+  const presentation = byId('presentationMode');
+  presentation.addEventListener('click', () => {
+    const active = document.body.classList.toggle('teaching-presentation');
+    presentation.setAttribute('aria-pressed', String(active));
+    if (active) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setMore(false);
+    moreButton.focus({ preventScroll: true });
+    refresh();
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement || !document.body.classList.contains('teaching-presentation')) return;
+    document.body.classList.remove('teaching-presentation');
+    presentation.setAttribute('aria-pressed', 'false');
+    refresh();
+  });
+
+  document.addEventListener('keydown', event => {
+    if (document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape' && (!more.hidden || tool !== 'browse')) {
+      if (!more.hidden) {
+        setMore(false);
+        moreButton.focus({ preventScroll: true });
+      } else setTool('browse');
+      event.preventDefault();
+    }
+    if (event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      changeHistory(event.shiftKey ? 'redo' : 'undo');
+    }
+  });
+  setTool('browse');
+  return { mount, setView, refresh };
+}

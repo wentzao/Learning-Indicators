@@ -1,3 +1,5 @@
+import { initTeachingTools } from './teaching-tools.js?v=20261201-7';
+
 (() => {
   'use strict';
   const DATA_URL = 'data/learning_indicators.json';
@@ -16,6 +18,12 @@
   let navigationTarget = null;
   let navigationSettleTimer;
   let loaded = false;
+  let focusedGroup = null;
+  let focusTrigger = null;
+  const exitFocus = document.getElementById('exitFocus');
+  const focusControls = document.getElementById('focusControls');
+  const teachingTools = initTeachingTools(app, showToast);
+  exitFocus.addEventListener('click', () => clearGoalFocus(true));
 
   if (window.self !== window.top) document.body.classList.add('in-iframe');
 
@@ -28,6 +36,58 @@
 
   function scrollTo(element, block = 'start') {
     element.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block });
+  }
+
+  function clearGoalFocus(restoreFocus = false) {
+    if (!focusedGroup) return;
+    focusedGroup.classList.remove('is-focused-goal');
+    focusedGroup.closest('.domain-section').classList.remove('contains-focused-goal');
+    focusedGroup.querySelector('.goal-focus-trigger').setAttribute('aria-pressed', 'false');
+    document.body.removeAttribute('data-goal-focus');
+    focusControls.hidden = true;
+    if (restoreFocus) focusTrigger?.focus({ preventScroll: true });
+    focusTrigger = null;
+    focusedGroup = null;
+    teachingTools.refresh();
+  }
+
+  function focusGoal(goalId, trigger, fromOverview = false) {
+    const prefix = mobileLayout.matches ? 'mobile-goal-' : 'goal-';
+    const target = document.getElementById(prefix + goalId);
+    const group = target?.closest('[data-focus-group]');
+    if (!group) return;
+    if (focusedGroup === group && !fromOverview) {
+      clearGoalFocus();
+      return;
+    }
+    clearGoalFocus();
+    focusedGroup = group;
+    const goalButton = group.querySelector('.goal-focus-trigger');
+    focusTrigger = goalButton;
+    group.classList.add('is-focused-goal');
+    group.closest('.domain-section').classList.add('contains-focused-goal');
+    document.body.dataset.goalFocus = goalId;
+    goalButton.setAttribute('aria-pressed', 'true');
+    document.getElementById('focusLabel').textContent = `聚焦 ${goalId}`;
+    focusControls.hidden = false;
+    teachingTools.refresh();
+    if (fromOverview) goalButton.focus({ preventScroll: true });
+    const bounds = target.getBoundingClientRect();
+    const visibleTop = mobileLayout.matches ? Math.max(16, document.querySelector('.sidebar').getBoundingClientRect().bottom) : 16;
+    const visibleBottom = document.getElementById('teachingToolbar').getBoundingClientRect().top;
+    if (fromOverview || bounds.bottom > visibleBottom || trigger.getBoundingClientRect().top < visibleTop) {
+      scrollTo(target, mobileLayout.matches ? 'start' : 'center');
+    }
+  }
+
+  function createGoalButton(goalId, description) {
+    const button = node('button', 'goal-focus-trigger');
+    button.type = 'button';
+    button.title = '聚焦課程目標';
+    button.setAttribute('aria-pressed', 'false');
+    button.append(node('span', 'goal-code', goalId), node('span', 'goal-desc', description));
+    button.addEventListener('click', () => focusGoal(goalId, button));
+    return button;
   }
 
   // Arrow entries inherit the nearest earlier non-empty description, while
@@ -72,14 +132,7 @@
         wrapper.append(node('span', 'goal-code', item.goal));
         wrapper.addEventListener('click', (event) => {
           event.preventDefault();
-          const prefix = mobileLayout.matches ? 'mobile-goal-' : 'goal-';
-          const target = document.getElementById(prefix + item.goal);
-          if (!target) return;
-          scrollTo(target, mobileLayout.matches ? 'start' : 'center');
-          target.setAttribute('tabindex', '-1');
-          target.focus({ preventScroll: true });
-          target.classList.add('highlight-goal');
-          setTimeout(() => target.classList.remove('highlight-goal'), 1800);
+          focusGoal(item.goal, wrapper, true);
         });
       }
       if (item.description) wrapper.append(node('span', 'goal-desc', item.description));
@@ -248,6 +301,7 @@
   function renderDomain(domain, index) {
     const section = node('section', 'domain-section');
     section.id = `domain-${index}`;
+    section.dataset.annotationAnchor = section.id;
     const heading = node('h2', 'domain-title', domain.title || domain.name);
     heading.id = `domain-heading-${index}`;
     section.setAttribute('aria-labelledby', heading.id);
@@ -255,9 +309,11 @@
     const descriptions = buildGoalDescriptionMap(domain.summary);
     if (domain.summary) {
       const overview = node('details', 'goal-overview');
+      overview.dataset.annotationAnchor = `${section.id}-overview`;
       const summary = node('summary', '', '課程目標總覽');
       summary.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>');
       const region = node('div', 'table-scroll');
+      region.dataset.annotationAnchor = `${section.id}-overview-content`;
       region.tabIndex = 0;
       region.setAttribute('role', 'region');
       region.setAttribute('aria-label', `${domain.title}課程目標總覽，可左右捲動`);
@@ -359,22 +415,25 @@
     }
     head.append(row);
     table.append(head);
-    const body = node('tbody');
     for (const goal of details.goals || []) {
       const indicators = goal.indicators || [];
+      const body = node('tbody');
+      body.dataset.focusGroup = goal.goalId;
+      body.dataset.annotationAnchor = `group-${goal.goalId}`;
       indicators.forEach((indicator, index) => {
         const tr = node('tr', index === 0 ? 'goal-group-first' : '');
         if (index === 0) {
           const td = node('td', 'goal-col');
           td.id = `goal-${goal.goalId}`;
           td.rowSpan = indicators.length;
-          td.append(node('span', 'goal-code', goal.goalId));
-          td.append(node('span', 'goal-desc', descriptions[goal.goalId] || ''));
+          td.dataset.annotationAnchor = td.id;
+          td.append(createGoalButton(goal.goalId, descriptions[goal.goalId] || ''));
           tr.append(td);
         }
         for (const age of headers) {
           const td = node('td', 'desc-col');
           td.dataset.age = age;
+          td.dataset.annotationAnchor = `${goal.goalId}-${index}-${age}`;
           const value = resolveIndicator(indicator, age, headers);
           if (value) appendIndicator(td, value);
           else {
@@ -387,8 +446,8 @@
         }
         body.append(tr);
       });
+      if (body.childElementCount) table.append(body);
     }
-    table.append(body);
     return table;
   }
 
@@ -401,16 +460,20 @@
     for (const goal of details.goals || []) {
       const group = node('section', 'mobile-goal');
       group.id = `mobile-goal-${goal.goalId}`;
+      group.dataset.focusGroup = goal.goalId;
+      group.dataset.annotationAnchor = `group-${goal.goalId}`;
       const heading = node('h4');
-      heading.append(node('span', 'goal-code', goal.goalId), document.createTextNode(' ' + (entry.descriptions[goal.goalId] || '')));
+      heading.dataset.annotationAnchor = `goal-${goal.goalId}`;
+      heading.append(createGoalButton(goal.goalId, entry.descriptions[goal.goalId] || ''));
       group.append(heading);
       let count = 0;
-      for (const item of goal.indicators || []) {
+      for (const [index, item] of (goal.indicators || []).entries()) {
         const progression = node('div', 'mobile-indicator-set');
         for (const age of ages) {
           const value = resolveIndicator(item, age, headers);
           if (!value) continue;
           const indicator = node('div', 'mobile-indicator');
+          indicator.dataset.annotationAnchor = `${goal.goalId}-${index}-${age}`;
           if (selectedAge === 'all') indicator.append(node('span', 'mobile-age-label', age.replace('-', '–')));
           appendIndicator(indicator, value);
           if (selectedAge === 'all' && value.continued) indicator.querySelector('.continuation summary').textContent = '↓';
@@ -437,12 +500,14 @@
     const currentSection = mobileLayout.matches && announce
       ? domainSections[Number(document.getElementById('domainNav').value)]?.element
       : null;
+    clearGoalFocus();
     selectedAge = age;
     document.getElementById('ageNav').value = age;
     document.querySelectorAll('.age-controls button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.age === age)));
     document.querySelectorAll('.detail-table [data-age]').forEach(cell => { cell.hidden = age !== 'all' && cell.dataset.age !== age; });
     document.querySelectorAll('.detail-table').forEach(table => table.classList.toggle('filtered', age !== 'all'));
     domainSections.forEach(renderMobileIndicators);
+    teachingTools.setView(`${mobileLayout.matches ? 'mobile' : 'desktop'}:${age}`);
     // Filtering changes the heights of earlier domains. Keep the chosen
     // domain in view instead of landing in a different domain after reflow.
     currentSection?.scrollIntoView({ behavior: 'instant', block: 'start' });
@@ -482,7 +547,7 @@
     if (!domainSections.length || navigationTarget !== null) return;
     const sidebar = document.querySelector('.sidebar');
     const readingLine = mobileLayout.matches
-      ? sidebar.getBoundingClientRect().bottom + 32
+      ? Math.max(0, sidebar.getBoundingClientRect().bottom) + 32
       : Math.min(160, window.innerHeight * .25);
     let current = 0;
     domainSections.forEach((entry, index) => {
@@ -520,6 +585,7 @@
   function navigateToDomain(index) {
     const entry = domainSections[index];
     if (!entry) return;
+    clearGoalFocus();
     navigationTarget = index;
     setCurrentDomain(index);
     scrollTo(entry.element);
@@ -625,6 +691,7 @@
       selectedAge = defaultAge();
       domainSections = data.domains.map(renderDomain);
       app.replaceChildren(...domainSections.map(entry => entry.element));
+      teachingTools.mount();
       initNavigation();
       initAgeFilters();
       setAge(selectedAge, false);
@@ -649,7 +716,10 @@
     function schedule() {
       clearTimeout(timer);
       if (reducedMotion.matches || document.hidden || carousel.matches(':hover, :focus-within')) return;
-      timer = setTimeout(() => { show((index + 1) % slides.length); schedule(); }, 6000);
+      const ready = slides.map((slide, i) => ({ i, image: slide.querySelector('.brand-photo') }))
+        .filter(({ image }) => !image || image.naturalWidth > 0)
+        .map(({ i }) => i);
+      if (ready.length > 1) timer = setTimeout(() => { show(ready[(ready.indexOf(index) + 1) % ready.length]); schedule(); }, 6000);
     }
     function show(next) {
       index = next;
@@ -659,6 +729,7 @@
         slide.tabIndex = i === index ? 0 : -1;
       });
     }
+    slides.forEach(slide => slide.querySelector('.brand-photo')?.addEventListener('load', schedule));
     carousel.addEventListener('mouseenter', () => clearTimeout(timer));
     carousel.addEventListener('mouseleave', schedule);
     carousel.addEventListener('focusin', () => clearTimeout(timer));
@@ -673,7 +744,18 @@
   });
   document.getElementById('ageNav').addEventListener('change', event => selectAge(event.target.value));
   mobileLayout.addEventListener('change', () => {
-    if (loaded && !ageWasSelected) setAge(defaultAge(), false);
+    if (loaded) setAge(ageWasSelected ? selectedAge : defaultAge(), false);
+  });
+  app.addEventListener('click', event => {
+    if (focusedGroup && app.dataset.tool === 'browse' && event.target !== app
+      && !event.target.closest('[data-focus-group], .goal-link, .annotation-note, .annotation-ink')) {
+      clearGoalFocus();
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !document.querySelector('dialog[open]') && !event.defaultPrevented) {
+      clearGoalFocus(true);
+    }
   });
   document.getElementById('clipboardBtn').addEventListener('click', () => { updateClipboardUI(); clipboard.showModal(); });
   document.getElementById('closeClipboardBtn').addEventListener('click', () => clipboard.close());
@@ -706,4 +788,7 @@
   updateClipboardUI();
   initSchoolCarousel();
   init();
+  if ('serviceWorker' in navigator && window.self === window.top) {
+    navigator.serviceWorker.register('./sw.js').catch(error => console.warn('離線功能無法啟用', error));
+  }
 })();

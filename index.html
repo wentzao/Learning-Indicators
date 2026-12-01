@@ -3,13 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-title" content="文藻學習指標">
+  <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#245c45">
   <meta name="description" content="查閱幼兒園教保活動課程大綱六大領域與各年齡層學習指標，快速複製、整理教學指標。">
   <title>幼兒園教保活動課程大綱 - 學習指標</title>
   <link rel="icon" type="image/png" sizes="512x512" href="assets/favicon.png?v=20261201">
   <link rel="apple-touch-icon" href="assets/favicon.png?v=20261201">
-  <link rel="stylesheet" href="assets/styles.css?v=20261201-5">
-  <script src="assets/app.js?v=20261201-6" defer></script>
+  <link rel="stylesheet" href="assets/styles.css?v=20261201-7">
+  <link rel="stylesheet" href="assets/teaching-tools.css?v=20261201-7">
+  <script type="module" src="assets/app.js?v=20261201-7"></script>
 </head>
 <body>
   <a class="skip-link" href="#app">跳至學習指標</a>
@@ -66,11 +69,69 @@
       </div>
     </div>
   </div>
-  <div class="floating-toolbar" role="region" aria-label="指標工具列">
-    <button class="clipboard-btn" id="clipboardBtn" type="button" aria-haspopup="dialog">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
-      <span>已複製 <span class="badge" id="clipboardCount">0</span></span>
-    </button>
+  <div class="floating-toolbar" id="teachingToolbar" role="region" aria-label="教學工具">
+    <div class="teaching-options" id="focusControls" hidden>
+      <span id="focusLabel" role="status"></span>
+      <button id="exitFocus" type="button">結束聚焦</button>
+    </div>
+    <div class="teaching-options" id="toolOptions" hidden>
+      <label for="inkColor">顏色</label>
+      <input id="inkColor" type="color" value="#245c45">
+      <span id="strokeSettingsLabel">粗細</span>
+      <div class="stroke-sizes" id="strokeSizes" role="group" aria-labelledby="strokeSettingsLabel">
+        <button type="button" data-size="0" aria-pressed="false"><i style="--dot:4px"></i>細</button>
+        <button type="button" data-size="1" aria-pressed="true"><i style="--dot:7px"></i>中</button>
+        <button type="button" data-size="2" aria-pressed="false"><i style="--dot:10px"></i>粗</button>
+      </div>
+    </div>
+    <div class="teaching-more" id="teachingMore" hidden>
+      <div class="teaching-menu-group" role="group" aria-label="標記與圖形">
+        <button type="button" data-tool="select" aria-pressed="false">選取移動</button>
+        <button type="button" data-tool="text" aria-pressed="false">文字</button>
+        <button type="button" data-tool="line" aria-pressed="false">直線</button>
+        <button type="button" data-tool="arrow" aria-pressed="false">箭頭</button>
+        <button type="button" data-tool="rect" aria-pressed="false">矩形</button>
+        <button type="button" data-tool="ellipse" aria-pressed="false">橢圓</button>
+        <button type="button" data-tool="laser" aria-pressed="false">雷射筆</button>
+      </div>
+      <div class="teaching-menu-group" role="group" aria-label="編輯與分享">
+        <button id="undoMarks" type="button" disabled>復原</button>
+        <button id="redoMarks" type="button" disabled>重做</button>
+        <button id="deleteMark" type="button" disabled>刪除選取</button>
+        <button id="clearMarks" type="button" disabled>清除此檢視</button>
+        <button id="exportMarks" type="button">匯出標記</button>
+        <button id="importMarks" type="button">匯入標記</button>
+        <button id="presentationMode" type="button" aria-pressed="false">投影模式</button>
+        <button id="installApp" type="button">安裝 App</button>
+        <label class="touch-setting"><input id="fingerDrawing" type="checkbox">手指也能畫</label>
+        <input id="markFile" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <div class="teaching-actions" role="group" aria-label="選擇教學工具">
+      <button type="button" data-tool="browse" aria-pressed="true" title="瀏覽與捲動">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1.5L9 21 5 3Z"/></svg><span>瀏覽</span>
+      </button>
+      <button type="button" data-tool="pen" aria-pressed="false" title="白板筆">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 11-11a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L8 20l-5 1 1-5Zm9-9 4 4"/></svg><span>白板筆</span>
+      </button>
+      <button type="button" data-tool="marker" aria-pressed="false" title="螢光筆">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 14 9-9 6 6-9 9-6-6Zm2 2-3 3v2h4l2-2M13 5l2-2 6 6-2 2"/></svg><span>螢光筆</span>
+      </button>
+      <button type="button" data-tool="erase" aria-pressed="false" title="拖曳擦除筆跡或便利貼">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 8-8a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L11 20H8l-3-3a3.5 3.5 0 0 1 0-5Zm4-4 8 8m-6 4h10"/></svg><span>板擦</span>
+      </button>
+      <button type="button" data-tool="note" aria-pressed="false" title="點選頁面以新增便利貼">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8.5l5.5-5.5ZM14 20v-4a2 2 0 0 1 2-2h4M8 9h8m-8 4h3"/></svg><span>便利貼</span>
+      </button>
+      <button type="button" id="moreTools" aria-expanded="false" aria-controls="teachingMore">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span id="moreLabel">更多</span>
+      </button>
+      <button id="clipboardBtn" type="button" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+        <span>已複製 <span id="clipboardCount">0</span></span>
+      </button>
+    </div>
+    <p class="sr-only" id="teachingStatus" role="status"></p>
   </div>
   <dialog class="clipboard-modal" id="clipboardModal" aria-labelledby="clipboardTitle">
     <div class="modal-header">
@@ -92,6 +153,22 @@
       <button class="clipboard-action-btn clear-btn" id="confirmCancel" type="button" autofocus>取消</button>
       <button class="clipboard-action-btn copy-all-btn" id="confirmClear" type="button">確定清空</button>
     </div>
+  </dialog>
+  <dialog class="confirm-modal" id="installAppModal" aria-labelledby="installAppTitle">
+    <h2 id="installAppTitle">安裝文藻學習指標</h2>
+    <p>在 iPad 的 Safari 點「分享」，選「加入主畫面」，再開啟「以網頁 App 打開」。</p>
+    <p>在電腦上，可從瀏覽器的安裝入口將網站加到應用程式。</p>
+    <form method="dialog" class="clipboard-actions">
+      <button class="clipboard-action-btn copy-all-btn" autofocus>完成</button>
+    </form>
+  </dialog>
+  <dialog class="confirm-modal" id="clearMarksModal" aria-labelledby="clearMarksTitle">
+    <h2 id="clearMarksTitle">清除此檢視的標記？</h2>
+    <p>清除後可透過「復原」取回。</p>
+    <form method="dialog" class="clipboard-actions">
+      <button class="clipboard-action-btn clear-btn" value="cancel" autofocus>取消</button>
+      <button class="clipboard-action-btn copy-all-btn" value="clear">確認清除</button>
+    </form>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <p class="sr-only" id="filterStatus" role="status" aria-live="polite"></p>
