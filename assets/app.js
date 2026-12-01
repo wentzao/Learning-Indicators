@@ -7,7 +7,8 @@
   const app = document.getElementById('app');
   const nav = document.getElementById('domainLinks');
   const clipboard = document.getElementById('clipboardModal');
-  let selectedAge = mobileLayout.matches ? AGES[0] : 'all';
+  let selectedAge;
+  let ageWasSelected = false;
   let domainSections = [];
   let clipboardHistory = [];
   let toastTimer;
@@ -423,6 +424,15 @@
     }
   }
 
+  function defaultAge() {
+    return mobileLayout.matches ? AGES[0] : 'all';
+  }
+
+  function selectAge(age) {
+    ageWasSelected = true;
+    setAge(age);
+  }
+
   function setAge(age, announce = true) {
     const currentSection = mobileLayout.matches && announce
       ? domainSections[Number(document.getElementById('domainNav').value)]?.element
@@ -451,7 +461,7 @@
       button.dataset.age = age;
       button.setAttribute('aria-label', age === 'all' ? '全部年齡' : age.replace('-', '–'));
       button.setAttribute('aria-pressed', String(selectedAge === age));
-      button.addEventListener('click', () => setAge(age));
+      button.addEventListener('click', () => selectAge(age));
       controls.append(button);
       const option = node('option', '', age === 'all' ? '全部年齡' : age.replace('-', '–'));
       option.value = age;
@@ -612,6 +622,7 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (!Array.isArray(data.domains) || !data.domains.length) throw new Error('尚未提供學習指標資料');
+      selectedAge = defaultAge();
       domainSections = data.domains.map(renderDomain);
       app.replaceChildren(...domainSections.map(entry => entry.element));
       initNavigation();
@@ -660,7 +671,10 @@
   document.getElementById('domainNav').addEventListener('change', event => {
     navigateToDomain(Number(event.target.value));
   });
-  document.getElementById('ageNav').addEventListener('change', event => setAge(event.target.value));
+  document.getElementById('ageNav').addEventListener('change', event => selectAge(event.target.value));
+  mobileLayout.addEventListener('change', () => {
+    if (loaded && !ageWasSelected) setAge(defaultAge(), false);
+  });
   document.getElementById('clipboardBtn').addEventListener('click', () => { updateClipboardUI(); clipboard.showModal(); });
   document.getElementById('closeClipboardBtn').addEventListener('click', () => clipboard.close());
   clipboard.addEventListener('click', event => {
