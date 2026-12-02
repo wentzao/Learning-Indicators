@@ -104,6 +104,7 @@ export function initTeachingTools(app, showToast) {
   let tool = 'browse';
   let selected = null;
   let gesture = null;
+  let fingerPan = null;
   let frame;
   let laserTimer;
   let saveTimer;
@@ -266,6 +267,7 @@ export function initTeachingTools(app, showToast) {
   }
 
   function setTool(next) {
+    fingerPan = null;
     finishGesture();
     tool = next;
     if (tool !== 'select') select(null);
@@ -497,6 +499,7 @@ export function initTeachingTools(app, showToast) {
 
   function begin(event) {
     if (!event.isPrimary || event.button !== 0 || !view) return;
+    if (fingerPan && (event.pointerType === 'touch' || event.pointerType === 'pen')) return;
     const { clientX: x, clientY: y } = event;
     const noteHandle = event.target.closest('.note-handle');
     const isInkSurface = event.target === ink || ink.contains(event.target);
@@ -669,6 +672,7 @@ export function initTeachingTools(app, showToast) {
   }
 
   function setView(next) {
+    fingerPan = null;
     finishGesture();
     view = next;
     selected = null;
@@ -693,6 +697,54 @@ export function initTeachingTools(app, showToast) {
     if (event.target === page && gesture?.pointerType === 'mouse' && !page.hasPointerCapture(event.pointerId)) finishGesture(event);
   });
   document.addEventListener('scroll', refresh, true);
+
+  // Changing from drawing to panning cancels the in-progress finger action.
+  // Keep it out of undo history, including any marks hit by the eraser.
+  function cancelFingerAction() {
+    const state = gesture;
+    if (state?.pointerType !== 'touch') return;
+    gesture = null;
+    if (state.inkFrame !== undefined) cancelAnimationFrame(state.inkFrame);
+    if (INK_TOOLS.has(state.kind)) {
+      removeMark(state.mark);
+    } else if (state.kind === 'erase') {
+      views[view] = marks = JSON.parse(state.before);
+      selected = null;
+      renderAll();
+      updateActions();
+    } else if (state.kind === 'move') {
+      Object.assign(state.mark, state.initial);
+      refresh();
+    } else if (state.kind === 'laser') {
+      state.trail.remove();
+      laser.hidden = true;
+    }
+  }
+
+  function panWithFingers(event) {
+    if (!event.touches || !fingerDrawing.checked || tool === 'browse') return;
+    const fingers = Array.from(event.touches).filter(touch => touch.touchType !== 'stylus');
+    if (!fingerPan) {
+      if (event.type !== 'touchstart' || fingers.length < 2 || gesture?.pointerType === 'pen') return;
+      if (!fingers.every(touch => ink.contains(touch.target) || notes.contains(touch.target))) return;
+      fingerPan = { count: 0, y: 0, scroll: 0 };
+      cancelFingerAction();
+    }
+    if (event.cancelable) event.preventDefault();
+    if (fingers.length === 0) {
+      fingerPan = null;
+      return;
+    }
+    const y = fingers.reduce((sum, touch) => sum + touch.clientY, 0) / fingers.length;
+    if (event.type !== 'touchmove' || fingers.length !== fingerPan.count) {
+      // Re-anchor when a finger joins or lifts, without jumping or resuming ink.
+      fingerPan.count = fingers.length;
+      fingerPan.y = y;
+      fingerPan.scroll = window.scrollY;
+    } else if (fingers.length >= 2) {
+      window.scrollTo(window.scrollX, fingerPan.scroll + fingerPan.y - y);
+    }
+  }
 
   // Use Safari's stylus touches as a second delivery path for handwriting.
   // Match the two event streams to one mark and ignore unrelated fingers.
@@ -729,11 +781,16 @@ export function initTeachingTools(app, showToast) {
   }
 
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+    window.addEventListener(type, panWithFingers, { passive: false, capture: true });
     window.addEventListener(type, handleTouch, { passive: false, capture: true });
   }
-  window.addEventListener('blur', () => finishGesture());
+  window.addEventListener('blur', () => {
+    fingerPan = null;
+    finishGesture();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      fingerPan = null;
       finishGesture();
       persist();
     }
@@ -766,6 +823,7 @@ export function initTeachingTools(app, showToast) {
     for (const option of sizes.querySelectorAll('button')) option.setAttribute('aria-pressed', String(option === button));
   });
   fingerDrawing.addEventListener('change', () => {
+    fingerPan = null;
     app.dataset.fingerDrawing = page.dataset.fingerDrawing = String(fingerDrawing.checked);
     try { localStorage.setItem(STORAGE_KEY + '-finger', String(fingerDrawing.checked)); } catch { /* Preference stays in this tab. */ }
   });
