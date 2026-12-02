@@ -122,6 +122,14 @@ export function initTeachingTools(app, showToast) {
     }
   }
 
+  function queueSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (gesture) queueSave();
+      else persist();
+    }, 450);
+  }
+
   function timeline(key = view) {
     if (!history.has(key)) history.set(key, { undo: [], redo: [] });
     return history.get(key);
@@ -133,11 +141,15 @@ export function initTeachingTools(app, showToast) {
 
   function record(before, after = snapshot(), key = view) {
     if (before === after) return;
+    remember(before, key);
+  }
+
+  function remember(entry, key = view) {
     const stack = timeline(key);
-    stack.undo.push(before);
+    stack.undo.push(entry);
     if (stack.undo.length > 25) stack.undo.shift();
     stack.redo.length = 0;
-    persist();
+    queueSave();
     updateActions();
   }
 
@@ -154,11 +166,23 @@ export function initTeachingTools(app, showToast) {
     const stack = timeline();
     const previous = stack[direction].pop();
     if (previous === undefined) return;
-    stack[direction === 'undo' ? 'redo' : 'undo'].push(snapshot());
-    views[view] = marks = JSON.parse(previous);
-    selected = null;
-    renderAll();
-    persist();
+    const opposite = stack[direction === 'undo' ? 'redo' : 'undo'];
+    if (typeof previous === 'string') {
+      opposite.push(snapshot());
+      views[view] = marks = JSON.parse(previous);
+      selected = null;
+      renderAll();
+    } else if (direction === 'undo') {
+      const mark = marks.find(item => item.id === previous.id);
+      if (!mark) return;
+      opposite.push(mark);
+      removeMark(mark);
+    } else {
+      marks.push(previous);
+      renderMark(previous);
+      opposite.push({ id: previous.id });
+    }
+    queueSave();
     updateActions();
     announce(direction === 'undo' ? '已復原' : '已重做');
   }
@@ -334,7 +358,7 @@ export function initTeachingTools(app, showToast) {
       path = coordinates.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x} ${y}`).join('');
     }
     item.path.setAttribute('d', path);
-    item.hit.setAttribute('d', path);
+    if (complete) item.hit.setAttribute('d', path);
   }
 
   function renderMark(mark) {
@@ -367,8 +391,7 @@ export function initTeachingTools(app, showToast) {
       field.addEventListener('focus', () => { beforeEdit = snapshot(); });
       field.addEventListener('input', () => {
         mark.text = field.value;
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(persist, 250);
+        queueSave();
       });
       field.addEventListener('blur', () => {
         if (beforeEdit !== undefined && marks.includes(mark)) record(beforeEdit);
@@ -481,28 +504,24 @@ export function initTeachingTools(app, showToast) {
     if (!isInkSurface && event.target !== notes && !event.target.closest('.annotation-note')) return;
     if (event.pointerType === 'touch' && !fingerDrawing.checked && !noteHandle && !TEXT_TOOLS.has(tool) && tool !== 'select') return;
     if (gesture) {
-      // WebKit can send touchstart before pointerdown for the same pencil tip.
-      if (gesture.touchOnly && event.pointerType === 'pen' && !event.touchOnly
-          && gesture.mark.points.length === 1 && Math.hypot(x - gesture.x, y - gesture.y) < 2) {
-        gesture.id = event.pointerId;
-        gesture.touchOnly = false;
-        return;
-      }
+      // Once Safari identifies the native stylus contact it owns the stroke.
+      // Pointer batches may arrive late, restart, or contain older positions.
+      if (gesture.nativeId !== undefined && event.pointerType === 'pen' && !event.touchOnly) return;
       // A new primary contact starts a stroke even if the last lift was lost.
       // A resting finger must never terminate a live pencil stroke.
       if (gesture.pointerType !== event.pointerType && event.pointerType !== 'pen') return;
       finishGesture();
     }
     const anchor = anchorAt(x, y);
-    const mark = markAt(x, y);
+    const mark = noteHandle || tool === 'select' || tool === 'erase' ? markAt(x, y) : null;
     if (!noteHandle && (tool === 'select' || tool === 'browse')) {
       if (event.target.closest('textarea, .note-remove')) return;
       select(mark || null);
       if (!mark) return;
     }
     if (document.activeElement?.closest('.annotation-note')) document.activeElement.blur();
-    const before = snapshot();
-    const state = { id: event.pointerId, pointerType: event.pointerType, touchOnly: event.touchOnly, before, x, y, kind: tool, mark: null };
+    const before = !noteHandle && (INK_TOOLS.has(tool) || tool === 'laser') ? null : snapshot();
+    const state = { id: event.pointerId, pointerType: event.pointerType, before, x, y, kind: tool, mark: null };
     if (noteHandle || tool === 'select') {
       if (!mark) return;
       state.kind = 'move';
@@ -565,16 +584,21 @@ export function initTeachingTools(app, showToast) {
       const samples = event.getCoalescedEvents?.();
       const bounds = origin(anchorFor(mark));
       for (const sample of samples?.length ? samples : [event]) {
-        const point = [Math.round(sample.clientX - bounds.left - mark.x), Math.round(sample.clientY - bounds.top - mark.y), sample.pressure || .5];
+        const x = Math.round((sample.clientX - bounds.left - mark.x) * 4) / 4;
+        const y = Math.round((sample.clientY - bounds.top - mark.y) * 4) / 4;
+        const pressure = Math.round((sample.pressure || .5) * 100) / 100;
+        const point = [x, y, pressure];
         if (SHAPES.has(kind)) {
           mark.points[1] = point;
         } else {
           const previous = mark.points.at(-1);
+          if (Math.hypot(x - previous[0], y - previous[1]) < .65) continue;
+          if (mark.pressure) point[2] = Math.round((previous[2] * .55 + pressure * .45) * 100) / 100;
           if (mark.points.length >= MAX_POINTS) {
-            mark.points[MAX_POINTS - 1] = point;
-          } else if (point.some((value, index) => value !== previous[index])) {
-            mark.points.push(point);
+            // Keep the whole gesture drawable even during an unusually long stroke.
+            mark.points = mark.points.filter((_, i) => i % 2 === 0 || i === MAX_POINTS - 1);
           }
+          mark.points.push(point);
         }
       }
       if (gesture.inkFrame === undefined) {
@@ -600,15 +624,18 @@ export function initTeachingTools(app, showToast) {
       fade.onfinish = () => state.trail.remove();
       return;
     }
+    if (INK_TOOLS.has(kind)) {
+      const cancelled = event?.type === 'pointercancel';
+      if (SHAPES.has(kind) ? cancelled || !mark.points[1] : cancelled && mark.points.length === 1) {
+        removeMark(mark);
+      } else {
+        setInkPath(mark, rendered.get(mark.id), true);
+        remember({ id: mark.id });
+      }
+      return;
+    }
     if (event?.type === 'pointercancel') {
       if (kind === 'move') Object.assign(mark, state.initial);
-      if (INK_TOOLS.has(kind)) {
-        if (!SHAPES.has(kind) && mark.points.length > 1) setInkPath(mark, rendered.get(mark.id), true);
-        else removeMark(mark);
-      }
-    } else if (INK_TOOLS.has(kind)) {
-      if (SHAPES.has(kind) && !mark.points[1]) removeMark(mark);
-      else setInkPath(mark, rendered.get(mark.id), true);
     } else if (kind === 'move' && event && (mark.x !== state.initial.x || mark.y !== state.initial.y)) {
       const oldOrigin = origin(anchorFor(mark));
       const anchor = anchorAt(event.clientX, event.clientY);
@@ -683,13 +710,22 @@ export function initTeachingTools(app, showToast) {
     };
     if (event.type === 'touchstart') {
       if (gesture?.pointerType !== 'pen' || gesture.nativeId !== undefined) begin(input);
-      if (gesture?.pointerType === 'pen') gesture.nativeId = touch.identifier;
+      if (gesture?.pointerType === 'pen') {
+        gesture.nativeId = touch.identifier;
+        gesture.id = input.pointerId;
+      }
       return;
     }
     if (!gesture || gesture.nativeId !== touch.identifier) return;
-    input.pointerId = gesture.id;
-    if (event.type === 'touchmove') move(input);
-    else finishGesture({ ...input, type: event.type === 'touchend' ? 'pointerup' : 'pointercancel' });
+    if (event.type === 'touchmove') {
+      move(input);
+      return;
+    }
+    if (event.type === 'touchend') {
+      input.pressure = touch.force || gesture.mark.points.at(-1)[2];
+      move(input);
+    }
+    finishGesture({ ...input, type: event.type === 'touchend' ? 'pointerup' : 'pointercancel' });
   }
 
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
@@ -697,7 +733,10 @@ export function initTeachingTools(app, showToast) {
   }
   window.addEventListener('blur', () => finishGesture());
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) finishGesture();
+    if (document.hidden) {
+      finishGesture();
+      persist();
+    }
   });
   window.addEventListener('resize', refresh);
   window.addEventListener('pagehide', () => {
