@@ -77,6 +77,7 @@ export function initTeachingTools(app, showToast) {
   const fingerDrawing = byId('fingerDrawing');
   const clearDialog = byId('clearMarksModal');
   const clearButton = byId('clearMarks');
+  const eraseButton = toolbar.querySelector('[data-tool="erase"]');
   const toolButtons = [...toolbar.querySelectorAll('[data-tool]')];
   const ink = svgNode('svg', { class: 'annotation-ink', 'aria-hidden': 'true' });
   const page = document.body;
@@ -178,7 +179,8 @@ export function initTeachingTools(app, showToast) {
     inkControls.hidden = !hasInkOptions;
     historyControls.hidden = !hasInkOptions && undo.disabled && redo.disabled;
     deleteMark.hidden = tool !== 'select' || !selected;
-    settings.hidden = !more.hidden || (inkControls.hidden && historyControls.hidden && deleteMark.hidden);
+    clearButton.hidden = tool !== 'erase';
+    settings.hidden = !more.hidden || (inkControls.hidden && historyControls.hidden && deleteMark.hidden && clearButton.hidden);
   }
 
   function changeHistory(direction) {
@@ -767,7 +769,9 @@ export function initTeachingTools(app, showToast) {
     finishGesture();
     if (notes.contains(document.activeElement)) document.activeElement.blur();
     baseView = next;
-    view = goalId ? next + ':focus:' + goalId : next;
+    const nextView = goalId ? next + ':focus:' + goalId : next;
+    if (clearDialog.open && view !== nextView) clearDialog.close();
+    view = nextView;
     clearButton.textContent = goalId ? '清除此聚焦的標記' : '清除此檢視';
     selected = null;
     views[view] ||= [];
@@ -897,7 +901,8 @@ export function initTeachingTools(app, showToast) {
   });
 
   for (const button of toolButtons) {
-    button.addEventListener('click', () => {
+    button.addEventListener('click', event => {
+      if (button === eraseButton && heldEraser && event.detail > 0) return;
       setTool(button.dataset.tool);
       if (more.contains(button)) {
         setMore(false);
@@ -933,11 +938,45 @@ export function initTeachingTools(app, showToast) {
     record(before);
     moreButton.focus({ preventScroll: true });
   });
-  clearButton.addEventListener('click', () => {
+  function showClearDialog() {
+    if (clearButton.disabled || clearDialog.open) return;
     byId('clearMarksTitle').textContent = page.dataset.goalFocus ? '清除此聚焦的標記？' : '清除此檢視的標記？';
     clearDialog.returnValue = '';
     clearDialog.showModal();
+  }
+
+  let erasePress;
+  let heldEraser = false;
+  function endErasePress(event) {
+    if (!erasePress || (event.type !== 'blur' && erasePress.id !== event.pointerId)) return;
+    clearTimeout(erasePress.timer);
+    erasePress = null;
+  }
+
+  eraseButton.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    heldEraser = false;
+    if (erasePress) clearTimeout(erasePress.timer);
+    erasePress = null;
+    if (clearButton.disabled) return;
+    erasePress = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      timer: setTimeout(() => {
+        erasePress = null;
+        heldEraser = true;
+        showClearDialog();
+      }, 500)
+    };
   });
+  eraseButton.addEventListener('pointermove', event => {
+    if (erasePress && Math.hypot(event.clientX - erasePress.x, event.clientY - erasePress.y) > 10) endErasePress(event);
+  });
+  eraseButton.addEventListener('pointerleave', endErasePress);
+  eraseButton.addEventListener('contextmenu', event => event.preventDefault());
+  window.addEventListener('pointerup', endErasePress);
+  window.addEventListener('pointercancel', endErasePress);
+  window.addEventListener('blur', endErasePress);
+  clearButton.addEventListener('click', showClearDialog);
   clearDialog.addEventListener('close', () => {
     if (clearDialog.returnValue !== 'clear') return;
     const before = snapshot();

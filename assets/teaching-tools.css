@@ -83,7 +83,7 @@
 .stroke-sizes { display: flex; align-items: center; gap: 2px; }
 .tool-adjustments, .history-controls { display: flex; align-items: center; gap: 2px; }
 .tool-adjustments { flex: 1; min-width: 0; flex-wrap: wrap; justify-content: center; gap: 2px 8px; }
-.history-controls button, #deleteMark { min-height: 40px; white-space: nowrap; }
+.history-controls button, #deleteMark, #clearMarks { min-height: 40px; white-space: nowrap; }
 .stroke-sizes button { display: flex; min-height: 38px; align-items: center; gap: 5px; }
 .stroke-sizes i { width: var(--dot); height: var(--dot); border-radius: 50%; background: currentColor; }
 .teaching-more {
@@ -162,6 +162,7 @@
 .teaching-menu-group + .teaching-menu-group { border-top: 1px solid #edf1ee; padding-top: 6px; }
 .teaching-menu-group button { min-height: 44px; }
 .touch-setting { display: flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 8px; font-size: 13px; font-weight: 600; }
+.teaching-actions [data-tool="erase"] { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; }
 .touch-setting input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
 body.in-iframe .floating-toolbar { bottom: calc(80px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 110px); }
 

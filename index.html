@@ -11,8 +11,8 @@
   <link rel="icon" type="image/png" sizes="512x512" href="assets/favicon.png?v=20261201">
   <link rel="apple-touch-icon" href="assets/favicon.png?v=20261201">
   <link rel="stylesheet" href="assets/styles.css?v=20261201-7">
-  <link rel="stylesheet" href="assets/teaching-tools.css?v=20261203-5">
-  <script type="module" src="assets/app.js?v=20261203-5"></script>
+  <link rel="stylesheet" href="assets/teaching-tools.css?v=20261203-6">
+  <script type="module" src="assets/app.js?v=20261203-6"></script>
 </head>
 <body>
   <a class="skip-link" href="#app">跳至學習指標</a>
@@ -92,6 +92,7 @@
         </div>
       </div>
       <button id="deleteMark" type="button" hidden>刪除選取</button>
+      <button id="clearMarks" type="button" aria-haspopup="dialog" disabled hidden>清除此檢視</button>
     </div>
     <div class="teaching-more" id="teachingMore" hidden>
       <div class="teaching-menu-group" role="group" aria-label="標記與圖形">
@@ -103,7 +104,6 @@
         <button type="button" data-tool="laser" aria-pressed="false">雷射筆</button>
       </div>
       <div class="teaching-menu-group" role="group" aria-label="編輯與分享">
-        <button id="clearMarks" type="button" disabled>清除此檢視</button>
         <button id="exportMarks" type="button">匯出標記</button>
         <button id="importMarks" type="button">匯入標記</button>
         <button id="presentationMode" type="button" aria-pressed="false">投影模式</button>
@@ -123,7 +123,7 @@
       <button type="button" data-tool="marker" aria-pressed="false" title="螢光筆">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 14 9-9 6 6-9 9-6-6Zm2 2-3 3v2h4l2-2M13 5l2-2 6 6-2 2"/></svg><span>螢光筆</span>
       </button>
-      <button type="button" data-tool="erase" aria-pressed="false" title="拖曳擦除筆跡或便利貼">
+      <button type="button" data-tool="erase" aria-pressed="false" title="拖曳擦除筆跡或便利貼，長按可清除標記">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 8-8a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8L11 20H8l-3-3a3.5 3.5 0 0 1 0-5Zm4-4 8 8m-6 4h10"/></svg><span>板擦</span>
       </button>
       <button type="button" data-tool="note" aria-pressed="false" title="點選頁面以新增便利貼">
