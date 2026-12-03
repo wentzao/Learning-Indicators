@@ -102,8 +102,8 @@
   box-shadow: 0 8px 30px #173a2929;
   transform-origin: 80% 100%;
 }
-.teaching-actions { position: relative; isolation: isolate; }
-.teaching-actions > button { position: relative; }
+.teaching-actions, .stroke-sizes { position: relative; isolation: isolate; }
+.teaching-actions > button, .stroke-sizes > button { position: relative; }
 .tool-highlight {
   position: absolute;
   top: 0;
@@ -113,7 +113,8 @@
   pointer-events: none;
   transition: transform .55s cubic-bezier(.34,1.56,.64,1), width .45s cubic-bezier(.34,1.56,.64,1);
 }
-.floating-toolbar .teaching-actions button:is([aria-expanded="true"],[aria-pressed="true"]) { background: transparent; }
+.floating-toolbar .teaching-actions button:is([aria-expanded="true"],[aria-pressed="true"]),
+.floating-toolbar .stroke-sizes button[aria-pressed="true"] { background: transparent; }
 @media (prefers-reduced-motion: no-preference) {
   .teaching-more:not([hidden]), #toolOptions:not([hidden]) { animation: tool-panel-in .24s ease-out; }
   @keyframes tool-panel-in { from { opacity: 0; transform: translateY(5px) scale(.98); } }

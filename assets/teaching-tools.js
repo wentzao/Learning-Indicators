@@ -216,23 +216,39 @@ export function initTeachingTools(app, showToast) {
 
   const actions = toolbar.querySelector('.teaching-actions');
   const highlight = actions.querySelector('.tool-highlight');
+  const sizeHighlight = sizes.querySelector('.tool-highlight');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let highlightedButton;
+  let highlightedSize;
+
+  function bounceHighlight(element) {
+    if (reducedMotion.matches) return;
+    element.getAnimations().filter(animation => animation.id === 'jelly').forEach(animation => animation.cancel());
+    element.animate([{ scale: '1 1' }, { scale: '1.04 .9', offset: .3 }, { scale: '.98 1.05', offset: .55 },
+      { scale: '1.01 .99', offset: .8 }, { scale: '1 1' }], { id: 'jelly', duration: 500, easing: 'cubic-bezier(.3,.7,.4,1)' });
+  }
+
+  function alignHighlight(element, button, previousButton) {
+    element.style.width = button.offsetWidth + 'px';
+    element.style.height = button.offsetHeight + 'px';
+    element.style.transform = `translate(${button.offsetLeft}px, ${button.offsetTop}px)`;
+    if (previousButton && previousButton !== button) bounceHighlight(element);
+    return button;
+  }
+
   function alignToolHighlight() {
     const current = toolButtons.find(button => button.dataset.tool === tool);
     const button = !more.hidden || more.contains(current) ? moreButton : current;
-    if (!button) return;
-    highlight.style.width = button.offsetWidth + 'px';
-    highlight.style.height = button.offsetHeight + 'px';
-    highlight.style.transform = `translate(${button.offsetLeft}px, ${button.offsetTop}px)`;
-    if (highlightedButton && highlightedButton !== button && !reducedMotion.matches) {
-      highlight.getAnimations().filter(animation => animation.id === 'jelly').forEach(animation => animation.cancel());
-      highlight.animate([{ scale: '1 1' }, { scale: '1.04 .9', offset: .3 }, { scale: '.98 1.05', offset: .55 },
-        { scale: '1.01 .99', offset: .8 }, { scale: '1 1' }], { id: 'jelly', duration: 500, easing: 'cubic-bezier(.3,.7,.4,1)' });
-    }
-    highlightedButton = button;
+    if (button) highlightedButton = alignHighlight(highlight, button, highlightedButton);
   }
+
+  function alignSizeHighlight() {
+    const button = sizes.querySelector('[data-size][aria-pressed="true"]');
+    if (button?.offsetWidth) highlightedSize = alignHighlight(sizeHighlight, button, highlightedSize);
+  }
+
   new ResizeObserver(alignToolHighlight).observe(actions);
+  new ResizeObserver(alignSizeHighlight).observe(sizes);
 
   const palettes = {
     pen: [['墨綠','#245c45'], ['黑','#212828'], ['紅','#cc3535'], ['藍','#245fc3'], ['紫','#8050b0']],
@@ -304,6 +320,7 @@ export function initTeachingTools(app, showToast) {
       updatePalette();
       chooseColor(colors[key]);
       for (const button of sizes.querySelectorAll('button')) button.setAttribute('aria-pressed', String(+button.dataset.size === size[key]));
+      alignSizeHighlight();
     }
     laser.hidden = true;
   }
@@ -894,11 +911,13 @@ export function initTeachingTools(app, showToast) {
   colorInput.addEventListener('input', () => {
     chooseColor(colorInput.value);
   });
+  colorInput.addEventListener('click', () => bounceHighlight(colorInput.previousElementSibling));
   sizes.addEventListener('click', event => {
     const button = event.target.closest('[data-size]');
     if (!button) return;
     size[styleKey()] = Number(button.dataset.size);
     for (const option of sizes.querySelectorAll('button')) option.setAttribute('aria-pressed', String(option === button));
+    alignSizeHighlight();
   });
   fingerDrawing.addEventListener('change', () => {
     fingerPan = null;
