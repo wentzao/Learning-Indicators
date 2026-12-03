@@ -19,6 +19,7 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
   let navigationSettleTimer;
   let loaded = false;
   let focusedGroup = null;
+  let spotlightHeader = null;
   let focusTrigger = null;
   const exitFocus = document.getElementById('exitFocus');
   const focusControls = document.getElementById('focusControls');
@@ -64,6 +65,8 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
   function clearGoalFocus(restoreFocus = false) {
     if (!focusedGroup) return;
     spotlightResize.disconnect();
+    spotlightHeader?.remove();
+    spotlightHeader = null;
     focusedGroup.classList.remove('is-focused-goal');
     focusedGroup.closest('.domain-section').classList.remove('contains-focused-goal');
     focusedGroup.querySelector('.goal-focus-trigger').setAttribute('aria-pressed', 'false');
@@ -75,7 +78,7 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
     teachingTools.refresh();
   }
 
-  function focusGoal(goalId, trigger, fromOverview = false) {
+  function focusGoal(goalId, fromOverview = false) {
     const prefix = mobileLayout.matches ? 'mobile-goal-' : 'goal-';
     const target = document.getElementById(prefix + goalId);
     const group = target?.closest('[data-focus-group]');
@@ -88,6 +91,13 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
     focusedGroup = group;
     const goalButton = group.querySelector('.goal-focus-trigger');
     focusTrigger = goalButton;
+    if (!mobileLayout.matches) {
+      // Use the active table's columns and age filters for the temporary header.
+      spotlightHeader = group.closest('table').tHead.rows[0].cloneNode(true);
+      spotlightHeader.classList.add('goal-spotlight-header');
+      spotlightHeader.setAttribute('aria-hidden', 'true');
+      group.prepend(spotlightHeader);
+    }
     group.classList.add('is-focused-goal');
     group.closest('.domain-section').classList.add('contains-focused-goal');
     document.body.dataset.goalFocus = goalId;
@@ -100,11 +110,11 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
     alignSpotlight();
     teachingTools.refresh();
     if (fromOverview) goalButton.focus({ preventScroll: true });
-    const bounds = target.getBoundingClientRect();
+    const bounds = group.getBoundingClientRect();
     const visibleTop = mobileLayout.matches ? Math.max(16, document.querySelector('.sidebar').getBoundingClientRect().bottom) : 16;
     const visibleBottom = document.getElementById('teachingToolbar').getBoundingClientRect().top;
-    if (fromOverview || bounds.bottom > visibleBottom || trigger.getBoundingClientRect().top < visibleTop) {
-      scrollTo(target, mobileLayout.matches ? 'start' : 'center');
+    if (fromOverview || bounds.bottom > visibleBottom || bounds.top < visibleTop) {
+      scrollTo(group, mobileLayout.matches || bounds.height > visibleBottom - visibleTop ? 'start' : 'center');
     }
   }
 
@@ -114,7 +124,7 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
     button.title = '聚焦課程目標';
     button.setAttribute('aria-pressed', 'false');
     button.append(node('span', 'goal-code', goalId), node('span', 'goal-desc', description));
-    button.addEventListener('click', () => focusGoal(goalId, button));
+    button.addEventListener('click', () => focusGoal(goalId));
     return button;
   }
 
@@ -160,7 +170,7 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
         wrapper.append(node('span', 'goal-code', item.goal));
         wrapper.addEventListener('click', (event) => {
           event.preventDefault();
-          focusGoal(item.goal, wrapper, true);
+          focusGoal(item.goal, true);
         });
       }
       if (item.description) wrapper.append(node('span', 'goal-desc', item.description));

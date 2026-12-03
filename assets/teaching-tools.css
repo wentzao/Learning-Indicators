@@ -267,6 +267,8 @@ body[data-goal-focus]::after {
 }
 body[data-goal-focus] .floating-toolbar { filter: grayscale(1) brightness(.76); }
 .is-focused-goal { animation: goal-focus-in .24s ease-out; }
+.goal-spotlight-header th { font-size: 16px; }
+.detail-table tbody.is-focused-goal .goal-group-first > td { border-top-width: 0; }
 .detail-table .is-focused-goal td { background: #fff; }
 .detail-table .is-focused-goal .goal-col { background: #e0efe4; }
 .detail-table .is-focused-goal .empty-cell { background: #f5f8f5; }
@@ -276,6 +278,7 @@ body[data-goal-focus] .floating-toolbar { filter: grayscale(1) brightness(.76); 
 .teaching-presentation .workspace { max-width: none; }
 .teaching-presentation .domain-title { font-size: clamp(26px, 3vw, 44px); }
 .teaching-presentation .detail-table td { font-size: 16px; }
+.teaching-presentation .goal-spotlight-header th,
 .teaching-presentation .is-focused-goal :is(.goal-code, .indicator-code, .goal-desc, .indicator-desc) { font-size: 18px; }
 
 @media (display-mode: standalone) {
@@ -300,5 +303,5 @@ body[data-goal-focus] .floating-toolbar { filter: grayscale(1) brightness(.76); 
 @media print {
   body, body.in-iframe { padding: 0; }
   .annotation-ink, .annotation-notes, .teaching-laser, .laser-trails { display: none; }
-  body[data-goal-focus]::after { display: none; }
+  body[data-goal-focus]::after, .goal-spotlight-header { display: none; }
 }
