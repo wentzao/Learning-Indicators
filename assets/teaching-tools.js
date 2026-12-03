@@ -7,6 +7,8 @@ const INK_TOOLS = new Set(['pen', 'marker', ...SHAPES]);
 const TEXT_TOOLS = new Set(['note', 'text']);
 const MAX_POINTS = 3000;
 const MAX_TEXT = 1500;
+const MIN_NOTE_WIDTH = 144;
+const MIN_NOTE_HEIGHT = 102;
 
 function svgNode(tag, attributes = {}) {
   const element = document.createElementNS(SVG_NS, tag);
@@ -48,6 +50,8 @@ function validDocument(value) {
       && validNumber(mark.x) && validNumber(mark.y)
       && (TEXT_TOOLS.has(mark.kind)
         ? typeof mark.text === 'string' && mark.text.length <= MAX_TEXT
+          && (mark.width === undefined || validNumber(mark.width) && mark.width > 0)
+          && (mark.height === undefined || validNumber(mark.height) && mark.height > 0)
         : INK_TOOLS.has(mark.kind) && /^#[\da-f]{6}$/i.test(mark.color)
           && validNumber(mark.width) && mark.width > 0 && mark.width <= 40
           && Array.isArray(mark.points) && mark.points.length > 0 && mark.points.length <= MAX_POINTS
@@ -63,6 +67,11 @@ export function initTeachingTools(app, showToast) {
   const moreButton = byId('moreTools');
   const more = byId('teachingMore');
   const settings = byId('toolOptions');
+  const palette = byId('colorPalette');
+  const historyControls = byId('historyControls');
+  const undo = byId('undoMarks');
+  const redo = byId('redoMarks');
+  const deleteMark = byId('deleteMark');
   const colorInput = byId('inkColor');
   const sizes = byId('strokeSizes');
   const fingerDrawing = byId('fingerDrawing');
@@ -158,10 +167,18 @@ export function initTeachingTools(app, showToast) {
 
   function updateActions() {
     const stack = timeline();
-    byId('undoMarks').disabled = !stack.undo.length;
-    byId('redoMarks').disabled = !stack.redo.length;
+    undo.disabled = !stack.undo.length;
+    redo.disabled = !stack.redo.length;
     clearButton.disabled = !marks.length;
-    byId('deleteMark').disabled = !selected;
+    updateToolOptions();
+  }
+
+  function updateToolOptions() {
+    const hasInkOptions = INK_TOOLS.has(tool);
+    palette.hidden = sizes.hidden = !hasInkOptions;
+    historyControls.hidden = !hasInkOptions && undo.disabled && redo.disabled;
+    deleteMark.hidden = tool !== 'select' || !selected;
+    settings.hidden = !more.hidden || (palette.hidden && historyControls.hidden && deleteMark.hidden);
   }
 
   function changeHistory(direction) {
@@ -192,7 +209,7 @@ export function initTeachingTools(app, showToast) {
 
   function setMore(open) {
     more.hidden = !open;
-    settings.hidden = open || !INK_TOOLS.has(tool);
+    updateToolOptions();
     alignToolHighlight();
     moreButton.setAttribute('aria-expanded', String(open));
   }
@@ -281,8 +298,7 @@ export function initTeachingTools(app, showToast) {
     const active = toolButtons.find(button => button.dataset.tool === tool);
     byId('moreLabel').textContent = active && more.contains(active) ? active.textContent : '更多';
     moreButton.setAttribute('aria-label', '更多教學工具' + (active && more.contains(active) ? `，目前為${active.textContent}` : ''));
-    settings.hidden = !INK_TOOLS.has(tool);
-    if (!settings.hidden) {
+    if (INK_TOOLS.has(tool)) {
       const key = styleKey();
       colorInput.value = colors[key];
       updatePalette();
@@ -324,6 +340,10 @@ export function initTeachingTools(app, showToast) {
     const x = bounds.left - layerRect.left + mark.x;
     const y = bounds.top - layerRect.top + mark.y;
     if (TEXT_TOOLS.has(mark.kind)) {
+      if (mark.kind === 'note') {
+        element.style.width = mark.width ? mark.width + 'px' : '';
+        element.style.height = mark.height ? mark.height + 'px' : '';
+      }
       const noteX = Math.max(0, Math.min(x, layerRect.width - element.offsetWidth));
       const noteY = Math.max(0, Math.min(y, layerRect.height - element.offsetHeight));
       element.style.transform = `translate(${noteX}px, ${noteY}px)`;
@@ -378,7 +398,6 @@ export function initTeachingTools(app, showToast) {
       move.className = 'note-handle';
       move.title = '拖曳移動，或用方向鍵微調';
       move.setAttribute('aria-label', `移動${label}`);
-      move.textContent = '⠿';
       remove.type = 'button';
       remove.className = 'note-remove';
       remove.title = `刪除${label}`;
@@ -418,6 +437,15 @@ export function initTeachingTools(app, showToast) {
       });
       header.append(move, remove);
       element.append(header, field);
+      if (mark.kind === 'note') {
+        for (const edge of ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']) {
+          const handle = document.createElement('span');
+          handle.className = 'note-resize';
+          handle.dataset.noteResize = edge;
+          handle.setAttribute('aria-hidden', 'true');
+          element.append(handle);
+        }
+      }
       notes.append(element);
       item = { element, field };
     } else {
@@ -502,10 +530,12 @@ export function initTeachingTools(app, showToast) {
     if (fingerPan && (event.pointerType === 'touch' || event.pointerType === 'pen')) return;
     const { clientX: x, clientY: y } = event;
     const noteHandle = event.target.closest('.note-handle');
+    const resizeEdge = event.target.closest('[data-note-resize]')?.dataset.noteResize;
+    const onNoteControl = noteHandle || resizeEdge;
     const isInkSurface = event.target === ink || ink.contains(event.target);
-    if (tool === 'browse' && !noteHandle) return;
+    if (tool === 'browse' && !onNoteControl) return;
     if (!isInkSurface && event.target !== notes && !event.target.closest('.annotation-note')) return;
-    if (event.pointerType === 'touch' && !fingerDrawing.checked && !noteHandle && !TEXT_TOOLS.has(tool) && tool !== 'select') return;
+    if (event.pointerType === 'touch' && !fingerDrawing.checked && !onNoteControl && tool !== 'note' && tool !== 'select') return;
     if (gesture) {
       // Once Safari identifies the native stylus contact it owns the stroke.
       // Pointer batches may arrive late, restart, or contain older positions.
@@ -516,20 +546,32 @@ export function initTeachingTools(app, showToast) {
       finishGesture();
     }
     const anchor = anchorAt(x, y);
-    const mark = noteHandle || tool === 'select' || tool === 'erase' ? markAt(x, y) : null;
-    if (!noteHandle && (tool === 'select' || tool === 'browse')) {
+    const mark = onNoteControl || tool === 'select' || tool === 'erase' ? markAt(x, y) : null;
+    if (!onNoteControl && (tool === 'select' || tool === 'browse')) {
       if (event.target.closest('textarea, .note-remove')) return;
       select(mark || null);
       if (!mark) return;
     }
     if (document.activeElement?.closest('.annotation-note')) document.activeElement.blur();
-    const before = !noteHandle && (INK_TOOLS.has(tool) || tool === 'laser') ? null : snapshot();
+    const before = !onNoteControl && (INK_TOOLS.has(tool) || tool === 'laser') ? null : snapshot();
     const state = { id: event.pointerId, pointerType: event.pointerType, before, x, y, kind: tool, mark: null };
-    if (noteHandle || tool === 'select') {
+    if (resizeEdge && mark) {
+      const layer = origin(notes);
+      const rect = origin(rendered.get(mark.id).element);
+      state.kind = 'resize';
+      state.mark = mark;
+      state.initial = { x: mark.x, y: mark.y, width: mark.width, height: mark.height };
+      state.resize = {
+        edge: resizeEdge, layerLeft: layer.left, layerTop: layer.top,
+        left: rect.left - layer.left, right: rect.right - layer.left,
+        top: rect.top - layer.top, bottom: rect.bottom - layer.top
+      };
+    } else if (noteHandle || tool === 'select') {
       if (!mark) return;
       state.kind = 'move';
       state.mark = mark;
       state.initial = { x: mark.x, y: mark.y };
+      if (TEXT_TOOLS.has(mark.kind)) rendered.get(mark.id).element.classList.add('is-dragging');
     } else if (tool === 'erase') {
       if (mark) removeMark(mark);
     } else if (tool === 'laser') {
@@ -538,7 +580,7 @@ export function initTeachingTools(app, showToast) {
       state.trail = path;
       appendLaserPoint(path, event);
       showLaser(x, y);
-    } else if (TEXT_TOOLS.has(tool)) {
+    } else if (tool === 'note') {
       state.anchor = anchor;
     } else if (INK_TOOLS.has(tool)) {
       const created = makeMark(tool, anchor, x, y);
@@ -553,11 +595,37 @@ export function initTeachingTools(app, showToast) {
       return;
     }
     gesture = state;
-    if (event.pointerType !== 'touch' || noteHandle || fingerDrawing.checked) event.preventDefault();
+    if (event.pointerType !== 'touch' || onNoteControl || fingerDrawing.checked) event.preventDefault();
     // Touch and Pencil already have implicit capture on the drawing surface.
     if (event.pointerType === 'mouse') {
       try { page.setPointerCapture(event.pointerId); } catch { /* Pointer already ended. */ }
     }
+  }
+
+  function resizeNote(state, x, y) {
+    const { mark, resize: start } = state;
+    const layer = origin(notes);
+    const dx = x - state.x + start.layerLeft - layer.left;
+    const dy = y - state.y + start.layerTop - layer.top;
+    const minWidth = Math.min(MIN_NOTE_WIDTH, layer.width);
+    const edge = start.edge;
+    let { left, right, top, bottom } = start;
+    if (edge.includes('w')) left = Math.max(0, Math.min(left + dx, right - minWidth));
+    if (edge.includes('e')) right = Math.min(layer.width, Math.max(right + dx, left + minWidth));
+    if (edge.includes('n')) top = Math.max(0, Math.min(top + dy, bottom - MIN_NOTE_HEIGHT));
+    if (edge.includes('s')) bottom = Math.min(layer.height, Math.max(bottom + dy, top + MIN_NOTE_HEIGHT));
+    const anchor = origin(anchorFor(mark));
+    const width = right - left;
+    const height = bottom - top;
+    const widthChanged = Math.abs(width - (start.right - start.left)) >= .5;
+    const heightChanged = Math.abs(height - (start.bottom - start.top)) >= .5;
+    Object.assign(mark, {
+      x: widthChanged ? left + layer.left - anchor.left : state.initial.x,
+      y: heightChanged ? top + layer.top - anchor.top : state.initial.y,
+      width: widthChanged ? width : state.initial.width,
+      height: heightChanged ? height : state.initial.height
+    });
+    refresh();
   }
 
   function move(event) {
@@ -579,6 +647,8 @@ export function initTeachingTools(app, showToast) {
       }
       gesture.x = x;
       gesture.y = y;
+    } else if (kind === 'resize') {
+      resizeNote(gesture, x, y);
     } else if (kind === 'move') {
       mark.x = gesture.initial.x + x - gesture.x;
       mark.y = gesture.initial.y + y - gesture.y;
@@ -621,6 +691,7 @@ export function initTeachingTools(app, showToast) {
     if (state.pointerType === 'mouse' && page.hasPointerCapture(state.id)) page.releasePointerCapture(state.id);
     if (state.inkFrame !== undefined) cancelAnimationFrame(state.inkFrame);
     const { kind, mark, before } = state;
+    if (kind === 'move') rendered.get(mark.id)?.element.classList.remove('is-dragging');
     if (kind === 'laser') {
       if (event?.type === 'pointerup') appendLaserPoint(state.trail, event);
       const fade = state.trail.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 150, duration: 1100, fill: 'forwards' });
@@ -638,7 +709,7 @@ export function initTeachingTools(app, showToast) {
       return;
     }
     if (event?.type === 'pointercancel') {
-      if (kind === 'move') Object.assign(mark, state.initial);
+      if (kind === 'move' || kind === 'resize') Object.assign(mark, state.initial);
     } else if (kind === 'move' && event && (mark.x !== state.initial.x || mark.y !== state.initial.y)) {
       const oldOrigin = origin(anchorFor(mark));
       const anchor = anchorAt(event.clientX, event.clientY);
@@ -646,9 +717,9 @@ export function initTeachingTools(app, showToast) {
       mark.anchor = anchor.dataset.annotationAnchor;
       mark.x += oldOrigin.left - newOrigin.left;
       mark.y += oldOrigin.top - newOrigin.top;
-    } else if (TEXT_TOOLS.has(kind) && event && Math.hypot(event.clientX - state.x, event.clientY - state.y) < 12) {
+    } else if (kind === 'note' && event && Math.hypot(event.clientX - state.x, event.clientY - state.y) < 12) {
       const anchor = state.anchor.isConnected ? state.anchor : app;
-      const created = makeMark(kind, anchor, state.x, state.y);
+      const created = makeMark('note', anchor, state.x, state.y);
       created.text = '';
       marks.push(created);
       const { field } = renderMark(created);
@@ -665,8 +736,7 @@ export function initTeachingTools(app, showToast) {
     app.dataset.annotationAnchor = 'app';
     page.dataset.annotationAnchor = 'page';
     sidebar.dataset.annotationAnchor = 'sidebar';
-    app.append(ink);
-    page.append(notes, trails);
+    page.append(ink, notes, trails);
     resize.observe(app);
     resize.observe(toolbar);
   }
@@ -681,9 +751,6 @@ export function initTeachingTools(app, showToast) {
     if (notes.contains(document.activeElement)) document.activeElement.blur();
     baseView = next;
     view = goalId ? next + ':focus:' + goalId : next;
-    // Focus mode uses the entire page and draws above the scrim.
-    if (goalId) page.insertBefore(ink, notes);
-    else if (ink.parentElement !== app) app.append(ink);
     clearButton.textContent = goalId ? '清除此聚焦的標記' : '清除此檢視';
     selected = null;
     views[view] ||= [];
@@ -722,7 +789,8 @@ export function initTeachingTools(app, showToast) {
       selected = null;
       renderAll();
       updateActions();
-    } else if (state.kind === 'move') {
+    } else if (state.kind === 'move' || state.kind === 'resize') {
+      rendered.get(state.mark.id)?.element.classList.remove('is-dragging');
       Object.assign(state.mark, state.initial);
       refresh();
     } else if (state.kind === 'laser') {
@@ -818,7 +886,7 @@ export function initTeachingTools(app, showToast) {
         setMore(false);
         moreButton.focus({ preventScroll: true });
       }
-      if (tool === 'note' || tool === 'text') announce('點選課程內容以放置標記');
+      if (tool === 'note') announce('點選課程內容以放置標記');
     });
   }
   moreButton.addEventListener('click', () => setMore(more.hidden));
@@ -837,13 +905,14 @@ export function initTeachingTools(app, showToast) {
     page.dataset.fingerDrawing = String(fingerDrawing.checked);
     try { localStorage.setItem(STORAGE_KEY + '-finger', String(fingerDrawing.checked)); } catch { /* Preference stays in this tab. */ }
   });
-  byId('undoMarks').addEventListener('click', () => changeHistory('undo'));
-  byId('redoMarks').addEventListener('click', () => changeHistory('redo'));
-  byId('deleteMark').addEventListener('click', () => {
+  undo.addEventListener('click', () => changeHistory('undo'));
+  redo.addEventListener('click', () => changeHistory('redo'));
+  deleteMark.addEventListener('click', () => {
     if (!selected) return;
     const before = snapshot();
     removeMark(selected);
     record(before);
+    moreButton.focus({ preventScroll: true });
   });
   clearButton.addEventListener('click', () => {
     byId('clearMarksTitle').textContent = page.dataset.goalFocus ? '清除此聚焦的標記？' : '清除此檢視的標記？';
