@@ -67,7 +67,7 @@ export function initTeachingTools(app, showToast) {
   const moreButton = byId('moreTools');
   const more = byId('teachingMore');
   const settings = byId('toolOptions');
-  const palette = byId('colorPalette');
+  const inkControls = byId('inkControls');
   const historyControls = byId('historyControls');
   const undo = byId('undoMarks');
   const redo = byId('redoMarks');
@@ -175,10 +175,10 @@ export function initTeachingTools(app, showToast) {
 
   function updateToolOptions() {
     const hasInkOptions = INK_TOOLS.has(tool);
-    palette.hidden = sizes.hidden = !hasInkOptions;
+    inkControls.hidden = !hasInkOptions;
     historyControls.hidden = !hasInkOptions && undo.disabled && redo.disabled;
     deleteMark.hidden = tool !== 'select' || !selected;
-    settings.hidden = !more.hidden || (palette.hidden && historyControls.hidden && deleteMark.hidden);
+    settings.hidden = !more.hidden || (inkControls.hidden && historyControls.hidden && deleteMark.hidden);
   }
 
   function changeHistory(direction) {

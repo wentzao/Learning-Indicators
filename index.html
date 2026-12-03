@@ -11,8 +11,8 @@
   <link rel="icon" type="image/png" sizes="512x512" href="assets/favicon.png?v=20261201">
   <link rel="apple-touch-icon" href="assets/favicon.png?v=20261201">
   <link rel="stylesheet" href="assets/styles.css?v=20261201-7">
-  <link rel="stylesheet" href="assets/teaching-tools.css?v=20261203-3">
-  <script type="module" src="assets/app.js?v=20261203-3"></script>
+  <link rel="stylesheet" href="assets/teaching-tools.css?v=20261203-4">
+  <script type="module" src="assets/app.js?v=20261203-4"></script>
 </head>
 <body>
   <a class="skip-link" href="#app">跳至學習指標</a>
@@ -75,22 +75,22 @@
       <button id="exitFocus" type="button">結束聚焦</button>
     </div>
     <div class="teaching-options" id="toolOptions" hidden>
-      <div class="color-palette" id="colorPalette" role="group" aria-label="畫筆顏色">
-        <div id="quickColors"></div>
-        <label class="custom-color" title="自訂色"><span aria-hidden="true"></span><input id="inkColor" aria-label="自訂色" type="color" value="#245c45"></label>
+      <div class="history-controls" id="historyControls" role="group" aria-label="編輯紀錄">
+        <button id="undoMarks" type="button" disabled>復原</button>
+        <button id="redoMarks" type="button" disabled>重做</button>
       </div>
-      <div class="tool-adjustments">
+      <div class="tool-adjustments" id="inkControls">
+        <div class="color-palette" id="colorPalette" role="group" aria-label="畫筆顏色">
+          <div id="quickColors"></div>
+          <label class="custom-color" title="自訂色"><span aria-hidden="true"></span><input id="inkColor" aria-label="自訂色" type="color" value="#245c45"></label>
+        </div>
         <div class="stroke-sizes" id="strokeSizes" role="group" aria-label="筆觸粗細">
           <button type="button" data-size="0" aria-pressed="false"><i style="--dot:4px"></i>細</button>
           <button type="button" data-size="1" aria-pressed="true"><i style="--dot:7px"></i>中</button>
           <button type="button" data-size="2" aria-pressed="false"><i style="--dot:10px"></i>粗</button>
         </div>
-        <div class="history-controls" id="historyControls" role="group" aria-label="編輯紀錄">
-          <button id="undoMarks" type="button" disabled>復原</button>
-          <button id="redoMarks" type="button" disabled>重做</button>
-        </div>
-        <button id="deleteMark" type="button" hidden>刪除選取</button>
       </div>
+      <button id="deleteMark" type="button" hidden>刪除選取</button>
     </div>
     <div class="teaching-more" id="teachingMore" hidden>
       <div class="teaching-menu-group" role="group" aria-label="標記與圖形">
