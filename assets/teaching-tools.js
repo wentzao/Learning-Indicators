@@ -344,18 +344,21 @@ export function initTeachingTools(app, showToast) {
     return anchor.getBoundingClientRect();
   }
 
-  function place(mark, element, layerRect) {
-    const anchor = anchorFor(mark);
+  function visibleAnchorBounds(key) {
+    const anchor = anchors.get(key);
     const bounds = anchor?.getBoundingClientRect();
-    const overview = anchor?.closest('.goal-overview');
-    const isOverviewContent = anchor?.classList.contains('table-scroll') && overview;
-    const visible = bounds && bounds.width > 0 && bounds.height > 0 && (!isOverviewContent || overview.open);
-    if (!visible) {
+    if (!bounds?.width || !bounds.height) return null;
+    if (anchor.classList.contains('table-scroll') && anchor.closest('.goal-overview:not([open])')) return null;
+    return bounds;
+  }
+
+  function place(mark, element, bounds = visibleAnchorBounds(mark.anchor),
+    layerRect = origin(TEXT_TOOLS.has(mark.kind) ? notes : ink)) {
+    if (!bounds) {
       element.style.display = 'none';
       return;
     }
     element.style.display = '';
-    if (TEXT_TOOLS.has(mark.kind)) layerRect = origin(notes);
     const x = bounds.left - layerRect.left + mark.x;
     const y = bounds.top - layerRect.top + mark.y;
     if (TEXT_TOOLS.has(mark.kind)) {
@@ -372,13 +375,20 @@ export function initTeachingTools(app, showToast) {
   }
 
   function refresh() {
-    if (frame !== undefined) return;
+    if (!marks.length || frame !== undefined) return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      const layerRect = origin(ink);
+      // Marks on the same content share its position. Read it once per frame.
+      const anchorRects = new Map();
+      for (const { anchor } of marks) {
+        if (!anchorRects.has(anchor)) anchorRects.set(anchor, visibleAnchorBounds(anchor));
+      }
+      const inkRect = origin(ink);
+      const notesRect = origin(notes);
       for (const mark of marks) {
         const item = rendered.get(mark.id);
-        if (item) place(mark, item.element, layerRect);
+        const layerRect = TEXT_TOOLS.has(mark.kind) ? notesRect : inkRect;
+        if (item) place(mark, item.element, anchorRects.get(mark.anchor), layerRect);
       }
     });
   }
@@ -451,7 +461,7 @@ export function initTeachingTools(app, showToast) {
         const step = event.shiftKey ? 12 : 2;
         mark.x += offset[0] * step;
         mark.y += offset[1] * step;
-        place(mark, element, origin(ink));
+        place(mark, element);
         record(before);
       });
       header.append(move, remove);
@@ -486,7 +496,7 @@ export function initTeachingTools(app, showToast) {
     }
     item.element.dataset.markId = mark.id;
     rendered.set(mark.id, item);
-    place(mark, item.element, origin(ink));
+    place(mark, item.element);
     return item;
   }
 

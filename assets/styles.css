@@ -61,10 +61,11 @@ button, select, summary { min-height: 44px; }
 .domain-section + .domain-section { border-top: 1px solid var(--line); }
 .domain-title { margin: 0 0 18px; font-size: 28px; line-height: 1.4; letter-spacing: .02em; }
 .goal-overview { margin: 0 0 28px; overflow: clip; border-radius: 20px; background: #ffffff63; box-shadow: 0 4px 16px #245c4504; }
-.goal-overview summary { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border: 0; background: linear-gradient(115deg, #e6f0e6b3, #d8ebdf80); cursor: pointer; font-size: 16px; font-weight: 600; list-style: none; }
-.goal-overview[open] > summary { border-bottom: 1px solid var(--line); }
+.goal-overview > summary { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border: 0; border-bottom: 1px solid transparent; background: linear-gradient(115deg, #e6f0e6b3, #d8ebdf80); cursor: pointer; font-size: 16px; font-weight: 600; list-style: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.goal-overview[open] > summary { border-bottom-color: var(--line); }
+.overview-panel { overflow: hidden; contain: layout; }
 .goal-overview summary::-webkit-details-marker { display: none; }
-.goal-overview summary svg { width: 20px; height: 20px; transition: transform .3s cubic-bezier(.2, 0, 0, 1); }
+.goal-overview summary svg { width: 20px; height: 20px; transition: transform .24s cubic-bezier(.25, .7, .35, 1); }
 .goal-overview[data-expanded="true"] summary svg { transform: rotate(180deg); }
 .table-scroll { overflow-x: auto; overscroll-behavior-x: contain; border: 0; border-radius: 20px; background: #ffffff63; box-shadow: 0 4px 16px #245c4504; }
 .goal-overview .table-scroll { margin-top: 0; border-radius: 0; background: transparent; box-shadow: none; }

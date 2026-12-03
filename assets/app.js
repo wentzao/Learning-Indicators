@@ -1,4 +1,4 @@
-import { initTeachingTools } from './teaching-tools.js?v=20261203-7';
+import { initTeachingTools } from './teaching-tools.js?v=20261203-8';
 
 (() => {
   'use strict';
@@ -359,8 +359,10 @@ import { initTeachingTools } from './teaching-tools.js?v=20261203-7';
       const summaryTable = renderSummaryTable(domain.summary);
       summaryTable.setAttribute('aria-label', `${domain.title}課程目標總覽`);
       region.append(summaryTable);
-      overview.append(summary, region);
-      initOverviewAnimation(overview, summary, region);
+      const panel = node('div', 'overview-panel');
+      panel.append(region);
+      overview.append(summary, panel);
+      initOverviewAnimation(overview, summary, panel, region);
       section.append(overview);
     }
     const desktop = node('div', 'table-scroll desktop-indicators');
@@ -375,48 +377,53 @@ import { initTeachingTools } from './teaching-tools.js?v=20261203-7';
     return entry;
   }
 
-  function initOverviewAnimation(overview, summary, region) {
+  function initOverviewAnimation(overview, summary, panel, region) {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let expanded = overview.open;
     let animation;
+    let animationWidth;
     summary.setAttribute('aria-expanded', String(expanded));
 
     function settle() {
       animation?.cancel();
       animation = null;
       overview.open = expanded;
-      overview.style.removeProperty('height');
+      region.inert = false;
     }
 
     summary.addEventListener('click', event => {
       event.preventDefault();
-      const startHeight = overview.getBoundingClientRect().height;
+      const startHeight = overview.open ? panel.getBoundingClientRect().height : 0;
       expanded = !expanded;
-      animation?.cancel();
       summary.setAttribute('aria-expanded', String(expanded));
       overview.dataset.expanded = String(expanded);
 
-      if (reducedMotion.matches || !overview.animate) { settle(); return; }
-      // Keep the content rendered until a closing animation finishes. A new
-      // click starts from the current height, so reversals never jump.
-      overview.style.height = `${startHeight}px`;
+      if (reducedMotion.matches || !panel.animate) { settle(); return; }
+
+      animation?.cancel();
       overview.open = true;
-      const summaryHeight = summary.getBoundingClientRect().height;
-      const targetHeight = expanded
-        ? summaryHeight + region.getBoundingClientRect().height
-        : summaryHeight - parseFloat(getComputedStyle(summary).borderBottomWidth);
-      animation = overview.animate([
+      const fullHeight = region.getBoundingClientRect().height;
+      const targetHeight = expanded ? fullHeight : 0;
+      const distance = Math.abs(targetHeight - startHeight);
+      if (distance < 1) { settle(); return; }
+
+      // Start a reversal at the visible height and shorten it to match the distance.
+      animationWidth = overview.clientWidth;
+      region.inert = true;
+      animation = panel.animate([
         { height: `${startHeight}px` },
         { height: `${targetHeight}px` }
       ], {
-        duration: expanded ? 360 : 260,
-        easing: expanded ? 'cubic-bezier(.2, 0, 0, 1)' : 'cubic-bezier(.4, 0, .7, 1)',
+        duration: Math.max(90, (expanded ? 260 : 220) * distance / Math.max(fullHeight, startHeight)),
+        easing: 'cubic-bezier(.25, .7, .35, 1)',
         fill: 'forwards'
       });
       animation.onfinish = settle;
     });
     reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) settle(); });
-    window.addEventListener('resize', () => { if (animation) settle(); });
+    window.addEventListener('resize', () => {
+      if (animation && overview.clientWidth !== animationWidth) settle();
+    });
   }
 
   function appendIndicator(container, value) {
