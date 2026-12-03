@@ -97,7 +97,7 @@ export function initTeachingTools(app, showToast) {
     if (validDocument(saved)) views = saved.views;
     fingerDrawing.checked = localStorage.getItem(STORAGE_KEY + '-finger') === 'true';
   } catch { /* Browser storage can be unavailable. */ }
-  const colors = { pen: '#245c45', marker: '#ffd545', shape: '#245c45' };
+  const colors = { pen: '#cc3535', marker: '#ffd545', shape: '#245c45' };
   const widths = { pen: [2, 4, 7], marker: [10, 18, 28], shape: [2, 4, 7] };
   const size = { pen: 1, marker: 1, shape: 1 };
   const history = new Map();

@@ -1,4 +1,4 @@
-import { initTeachingTools } from './teaching-tools.js?v=20261203-6';
+import { initTeachingTools } from './teaching-tools.js?v=20261203-7';
 
 (() => {
   'use strict';
