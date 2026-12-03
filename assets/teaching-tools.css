@@ -68,8 +68,14 @@
   font-size: 13px;
   font-weight: 600;
 }
-#focusControls { justify-content: space-between; }
-#exitFocus { min-height: 34px; background: #edf5ed; }
+#focusControls { display: grid; grid-template-columns: 1fr auto 1fr; }
+#exitFocus {
+  min-height: 38px;
+  padding: 6px 16px;
+  background: #b52833;
+  color: white;
+}
+#exitFocus:hover, #exitFocus:focus-visible { background: #93212b; }
 #inkColor {
   width: 44px;
   min-height: 36px;
@@ -170,13 +176,12 @@ body[data-teaching-tool="laser"][data-finger-drawing="true"] .annotation-notes {
 .laser-trails { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 39; }
 .laser-trails polyline { fill: none; stroke: #ff433b; stroke-width: 4px; stroke-linejoin: round; stroke-linecap: round; }
 
-#app[data-tool]:not([data-tool="browse"]) { cursor: var(--drawing-cursor, auto); }
-#app[data-tool]:not([data-tool="browse"]) .annotation-ink { pointer-events: auto; cursor: var(--drawing-cursor, crosshair); }
-#app[data-tool="select"] { --drawing-cursor: move; }
-#app[data-tool="erase"] .annotation-hit, #app[data-tool="select"] .annotation-hit { pointer-events: all; }
+body[data-teaching-tool]:not([data-teaching-tool="browse"]) .annotation-ink { pointer-events: auto; cursor: var(--drawing-cursor, crosshair); }
+body[data-teaching-tool="select"] { --drawing-cursor: move; }
+body[data-teaching-tool="erase"] .annotation-hit, body[data-teaching-tool="select"] .annotation-hit { pointer-events: all; }
 .annotation-hit { pointer-events: none; }
-#app[data-finger-drawing="true"] .annotation-ink,
-#app[data-tool="select"] .annotation-ink, body[data-teaching-tool="select"] .annotation-note { touch-action: none; }
+body[data-finger-drawing="true"] .annotation-ink,
+body[data-teaching-tool="select"] .annotation-ink, body[data-teaching-tool="select"] .annotation-note { touch-action: none; }
 .annotation-note {
   position: absolute;
   top: 0;
@@ -265,7 +270,8 @@ body[data-goal-focus]::after {
     var(--spot-right) var(--spot-bottom), var(--spot-left) var(--spot-bottom),
     var(--spot-left) var(--spot-top), 0 0);
 }
-body[data-goal-focus] .floating-toolbar { filter: grayscale(1) brightness(.76); }
+body[data-goal-focus][data-teaching-tool="browse"]::after { pointer-events: auto; }
+body[data-goal-focus] > :is(.annotation-ink, .annotation-notes) { z-index: 39; }
 .is-focused-goal { animation: goal-focus-in .24s ease-out; }
 .goal-spotlight-header th { font-size: 16px; }
 .detail-table tbody.is-focused-goal .goal-group-first > td { border-top-width: 0; }

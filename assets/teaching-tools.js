@@ -42,7 +42,7 @@ function validDocument(value) {
   if (value?.version !== 1 || !value.views || typeof value.views !== 'object') return false;
   const validNumber = number => Number.isFinite(number) && Math.abs(number) <= 100000;
   return Object.entries(value.views).every(([view, marks]) => (
-    /^(desktop|mobile):(all|[2-5]-[3-6]歲)$/.test(view) && Array.isArray(marks) && marks.every(mark => (
+    /^(desktop|mobile):(all|[2-5]-[3-6]歲)(:focus:[身認語社情美]-\d+-\d+)?$/.test(view) && Array.isArray(marks) && marks.every(mark => (
       typeof mark?.id === 'string' && mark.id.length <= 80
       && typeof mark.anchor === 'string' && mark.anchor.length <= 100
       && validNumber(mark.x) && validNumber(mark.y)
@@ -67,6 +67,7 @@ export function initTeachingTools(app, showToast) {
   const sizes = byId('strokeSizes');
   const fingerDrawing = byId('fingerDrawing');
   const clearDialog = byId('clearMarksModal');
+  const clearButton = byId('clearMarks');
   const toolButtons = [...toolbar.querySelectorAll('[data-tool]')];
   const ink = svgNode('svg', { class: 'annotation-ink', 'aria-hidden': 'true' });
   const page = document.body;
@@ -98,6 +99,7 @@ export function initTeachingTools(app, showToast) {
     }
     refresh();
   });
+  let baseView;
   let view;
   let marks = [];
   let anchors = new Map();
@@ -158,7 +160,7 @@ export function initTeachingTools(app, showToast) {
     const stack = timeline();
     byId('undoMarks').disabled = !stack.undo.length;
     byId('redoMarks').disabled = !stack.redo.length;
-    byId('clearMarks').disabled = !marks.length;
+    clearButton.disabled = !marks.length;
     byId('deleteMark').disabled = !selected;
   }
 
@@ -271,10 +273,10 @@ export function initTeachingTools(app, showToast) {
     finishGesture();
     tool = next;
     if (tool !== 'select') select(null);
-    app.dataset.tool = page.dataset.teachingTool = tool;
+    page.dataset.teachingTool = tool;
     setMore(false);
     updateCursor();
-    app.dataset.fingerDrawing = page.dataset.fingerDrawing = String(fingerDrawing.checked);
+    page.dataset.fingerDrawing = String(fingerDrawing.checked);
     for (const button of toolButtons) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
     const active = toolButtons.find(button => button.dataset.tool === tool);
     byId('moreLabel').textContent = active && more.contains(active) ? active.textContent : '更多';
@@ -307,7 +309,7 @@ export function initTeachingTools(app, showToast) {
     return anchor.getBoundingClientRect();
   }
 
-  function place(mark, element, appRect) {
+  function place(mark, element, layerRect) {
     const anchor = anchorFor(mark);
     const bounds = anchor?.getBoundingClientRect();
     const overview = anchor?.closest('.goal-overview');
@@ -318,14 +320,12 @@ export function initTeachingTools(app, showToast) {
       return;
     }
     element.style.display = '';
-    if (TEXT_TOOLS.has(mark.kind)) appRect = origin(notes);
-    const x = bounds.left - appRect.left + mark.x;
-    const y = bounds.top - appRect.top + mark.y;
-    const focused = Boolean(anchor.closest('.is-focused-goal'));
-    element.classList.toggle('mark-in-focus', focused);
+    if (TEXT_TOOLS.has(mark.kind)) layerRect = origin(notes);
+    const x = bounds.left - layerRect.left + mark.x;
+    const y = bounds.top - layerRect.top + mark.y;
     if (TEXT_TOOLS.has(mark.kind)) {
-      const noteX = Math.max(0, Math.min(x, appRect.width - element.offsetWidth));
-      const noteY = Math.max(0, Math.min(y, appRect.height - element.offsetHeight));
+      const noteX = Math.max(0, Math.min(x, layerRect.width - element.offsetWidth));
+      const noteY = Math.max(0, Math.min(y, layerRect.height - element.offsetHeight));
       element.style.transform = `translate(${noteX}px, ${noteY}px)`;
     } else {
       element.setAttribute('transform', `translate(${x} ${y})`);
@@ -336,10 +336,10 @@ export function initTeachingTools(app, showToast) {
     if (frame !== undefined) return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      const appRect = app.getBoundingClientRect();
+      const layerRect = origin(ink);
       for (const mark of marks) {
         const item = rendered.get(mark.id);
-        if (item) place(mark, item.element, appRect);
+        if (item) place(mark, item.element, layerRect);
       }
     });
   }
@@ -413,7 +413,7 @@ export function initTeachingTools(app, showToast) {
         const step = event.shiftKey ? 12 : 2;
         mark.x += offset[0] * step;
         mark.y += offset[1] * step;
-        place(mark, element, origin(app));
+        place(mark, element, origin(ink));
         record(before);
       });
       header.append(move, remove);
@@ -439,7 +439,7 @@ export function initTeachingTools(app, showToast) {
     }
     item.element.dataset.markId = mark.id;
     rendered.set(mark.id, item);
-    place(mark, item.element, origin(app));
+    place(mark, item.element, origin(ink));
     return item;
   }
 
@@ -671,10 +671,20 @@ export function initTeachingTools(app, showToast) {
     resize.observe(toolbar);
   }
 
-  function setView(next) {
+  function setFocus(goalId) {
+    setView(baseView, goalId);
+  }
+
+  function setView(next, goalId) {
     fingerPan = null;
     finishGesture();
-    view = next;
+    if (notes.contains(document.activeElement)) document.activeElement.blur();
+    baseView = next;
+    view = goalId ? next + ':focus:' + goalId : next;
+    // Focus mode uses the entire page and draws above the scrim.
+    if (goalId) page.insertBefore(ink, notes);
+    else if (ink.parentElement !== app) app.append(ink);
+    clearButton.textContent = goalId ? '清除此聚焦的標記' : '清除此檢視';
     selected = null;
     views[view] ||= [];
     marks = views[view];
@@ -824,7 +834,7 @@ export function initTeachingTools(app, showToast) {
   });
   fingerDrawing.addEventListener('change', () => {
     fingerPan = null;
-    app.dataset.fingerDrawing = page.dataset.fingerDrawing = String(fingerDrawing.checked);
+    page.dataset.fingerDrawing = String(fingerDrawing.checked);
     try { localStorage.setItem(STORAGE_KEY + '-finger', String(fingerDrawing.checked)); } catch { /* Preference stays in this tab. */ }
   });
   byId('undoMarks').addEventListener('click', () => changeHistory('undo'));
@@ -835,7 +845,8 @@ export function initTeachingTools(app, showToast) {
     removeMark(selected);
     record(before);
   });
-  byId('clearMarks').addEventListener('click', () => {
+  clearButton.addEventListener('click', () => {
+    byId('clearMarksTitle').textContent = page.dataset.goalFocus ? '清除此聚焦的標記？' : '清除此檢視的標記？';
     clearDialog.returnValue = '';
     clearDialog.showModal();
   });
@@ -879,7 +890,8 @@ export function initTeachingTools(app, showToast) {
         }
         record(before, JSON.stringify(target), key);
       }
-      if (view) setView(view);
+      renderAll();
+      updateActions();
       showToast(added ? `已匯入 ${added} 個標記` : '沒有可新增的標記');
     } catch {
       showToast('匯入失敗，請選擇有效的文藻教學標記檔。');
@@ -940,5 +952,5 @@ export function initTeachingTools(app, showToast) {
     }
   });
   setTool('browse');
-  return { mount, setView, refresh };
+  return { mount, setView, setFocus };
 }

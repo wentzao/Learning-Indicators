@@ -1,4 +1,4 @@
-import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
+import { initTeachingTools } from './teaching-tools.js?v=20261203-2';
 
 (() => {
   'use strict';
@@ -20,6 +20,7 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
   let loaded = false;
   let focusedGroup = null;
   let spotlightHeader = null;
+  let backdropPressed = false;
   let focusTrigger = null;
   const exitFocus = document.getElementById('exitFocus');
   const focusControls = document.getElementById('focusControls');
@@ -75,7 +76,7 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
     if (restoreFocus) focusTrigger?.focus({ preventScroll: true });
     focusTrigger = null;
     focusedGroup = null;
-    teachingTools.refresh();
+    teachingTools.setFocus();
   }
 
   function focusGoal(goalId, fromOverview = false) {
@@ -108,7 +109,7 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
     spotlightResize.observe(app);
     spotlightResize.observe(document.querySelector('.sidebar'));
     alignSpotlight();
-    teachingTools.refresh();
+    teachingTools.setFocus(goalId);
     if (fromOverview) goalButton.focus({ preventScroll: true });
     const bounds = group.getBoundingClientRect();
     const visibleTop = mobileLayout.matches ? Math.max(16, document.querySelector('.sidebar').getBoundingClientRect().bottom) : 16;
@@ -784,11 +785,14 @@ import { initTeachingTools } from './teaching-tools.js?v=20261202-2';
   mobileLayout.addEventListener('change', () => {
     if (loaded) setAge(ageWasSelected ? selectedAge : defaultAge(), false);
   });
-  app.addEventListener('click', event => {
-    if (focusedGroup && app.dataset.tool === 'browse' && event.target !== app
-      && !event.target.closest('[data-focus-group], .goal-link, .annotation-note, .annotation-ink')) {
-      clearGoalFocus();
-    }
+  document.body.addEventListener('pointerdown', event => {
+    // Only a press that starts on the scrim counts as a backdrop click.
+    // Placing a note switches to browse mode on release.
+    backdropPressed = event.target === document.body && document.body.dataset.teachingTool === 'browse';
+  }, true);
+  document.body.addEventListener('click', event => {
+    if (backdropPressed && event.target === document.body) clearGoalFocus(true);
+    backdropPressed = false;
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !document.querySelector('dialog[open]') && !event.defaultPrevented) {
