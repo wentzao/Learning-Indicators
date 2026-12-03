@@ -1,11 +1,11 @@
-const CACHE_NAME = 'wentzao-learning-indicators-20261203-8';
+const CACHE_NAME = 'wentzao-learning-indicators-20261203-9';
 const SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/styles.css?v=20261203-8',
   './assets/teaching-tools.css?v=20261203-6',
-  './assets/app.js?v=20261203-8',
+  './assets/app.js?v=20261203-9',
   './assets/teaching-tools.js?v=20261203-8',
   './assets/vendor/perfect-freehand-1.2.3.js',
   './assets/wentzao-logo.webp',

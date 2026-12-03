@@ -838,6 +838,6 @@ import { initTeachingTools } from './teaching-tools.js?v=20261203-8';
   initSchoolCarousel();
   init();
   if ('serviceWorker' in navigator && window.self === window.top) {
-    navigator.serviceWorker.register('./sw.js').catch(error => console.warn('離線功能無法啟用', error));
+    navigator.serviceWorker.register('./sw.js?v=20261203-9').catch(error => console.warn('離線功能無法啟用', error));
   }
 })();
